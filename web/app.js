@@ -259,7 +259,7 @@ async function renderPano() {
   view.innerHTML = val(html`
     ${searchBox(false)}
     <div class="section-head"><h2>${tt('Favoriler')}</h2><span class="count">${favs.length}</span>
-      <button class="btn ghost sm" data-action="refresh">${ic.refresh}${tt('Yenile')}</button></div>
+      <a class="btn ghost sm" href="#/fav">${tt('Düzenle')}</a><button class="btn ghost sm" data-action="refresh">${ic.refresh}${tt('Yenile')}</button></div>
     <div id="favs" class="fav-grid">${grouped(favs, (id) => html`<div class="fav skeleton"><span class="icao">${id}</span></div>`)}</div>
     <div id="sigs"></div>
     ${!favs.length ? html`<div class="empty">${ic.star}<p>Henüz favori yok. Arayıp ★ ile ekleyin ya da hızlı başlayın:</p>
@@ -338,6 +338,14 @@ async function renderFavs() {
   } catch { setStatus(tt('Kategori bilgisi alınamadı'), 'err'); }
 }
 
+// GAMET: area forecast for the FIR sub-area this aerodrome issues it for. Shown raw, one section per line.
+const ddhhmm = (s) => `${s.slice(0, 2)}. gün ${s.slice(2, 4)}:${s.slice(4)}Z`;
+const gametCard = (list) => html`<section class="card" data-fold="open">
+  <div class="card-head"><h2>GAMET</h2><span class="muted small">${tt('Alçak seviye bölge tahmini (FL150 altı)')}</span></div>
+  ${list.map((g) => html`<div class="gamet"><div class="gamet-h"><b>${g.area}</b><span class="muted">${ddhhmm(g.from)} – ${ddhhmm(g.to)}</span></div>
+    <pre class="raw gamet-raw">${g.text.replace(/ (SECN I{1,2}) /g, '\n$1 ').replace(/ (WIND\/T|CLD|FZLVL|MNM QNH|SEA|VA|PSYS) ?:/g, '\n$1 :')}</pre></div>`)}
+</section>`;
+
 function favCard(id, st, now) {
   const info = catalog[id];
   const m = st && latest(st.metar, now);
@@ -349,8 +357,8 @@ function favCard(id, st, now) {
   const fc = taf && tafAt(decodeTaf(taf), now)?.prevailing.d;
   const fcat = fc && categoryOf(fc);
   return html`
-    <a class="fav c-${(d && categoryOf(d)) || 'NA'}" href="#/ap/${id}">
-      <div class="fav-top"><span class="icao">${id}</span>${milBadge(info)}${catBadge(d && categoryOf(d), false, min > STALE_MIN)}</div>
+    <a class="fav c-${(d && categoryOf(d)) || 'NA'}" href="#/ap/${id}" data-id="${id}">
+      <div class="fav-top"><span class="icao">${id}</span>${milBadge(info)}${catBadge(d && categoryOf(d), false, min > STALE_MIN)}<button type="button" class="fav-grip" tabindex="0" aria-label="${id}: ${tt('basılı tutup sürükleyerek sırayı değiştir')}" title="${tt('Sıralamak için basılı tutup sürükle')}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 7h14M5 12h14M5 17h14"/></svg></button></div>
       <div class="fav-name">${info?.name || ''}</div>
       ${st?.error ? html`<div class="fav-msg err">${ic.warn}Kaynak hatası</div>`
         : !d ? html`<div class="fav-msg">Güncel METAR yok${info?.mil ? ' — meydan kapalı olabilir' : ''}</div>`
@@ -417,12 +425,17 @@ async function renderDetail(id) {
       : html`${min > STALE_MIN ? staleBanner(now - t, info?.mil) : ''}${metarBlock(m, d, info, now)}`}
 
     ${taf ? tafBlock(taf, tafD) : ''}
+    <div id="gametslot"></div>
     ${tafD && d ? compareBlock(tafD, d, now) : ''}
     ${chartsBlock(metars, now)}
     ${metars.length > 1 ? historyBlock(metars, now) : ''}
     ${info ? airportBlock(info, now) : ''}
     ${notamCard(id)}`);
   foldCards();
+  if (id.startsWith('LT')) api(`/api/gamet?ids=${id}`).then(({ data }) => {
+    const g = data.gamet?.[id] || [];
+    if (g.length && location.hash === `#/ap/${id}` && $('#gametslot')) $('#gametslot').innerHTML = val(gametCard(g));
+  }).catch(() => {});
   if (d && RANK[categoryOf(d)] >= 2) loadAlternates(id, info?.lat != null ? info : catalog[id]);
   if (info?.lat != null) loadSigmets().then((l) => {
     const hit = l.filter((g) => inPoly(info.lat, info.lon, g.coords));
@@ -564,14 +577,17 @@ function compass(w, rwys = []) {
   }).join('');
   const labels = [['K', 0], ['D', 90], ['G', 180], ['B', 270]].map(([l, deg]) => { const [x, y] = P(deg, 33); return `<text x="${x}" y="${y}" class="cl">${l}</text>`; }).join('');
   const runways = (rwys || []).map((r) => { const e = runwayEnds(r)[0]; return e ? `<rect x="-3.5" y="-20" width="7" height="40" rx="1" class="rwy" transform="rotate(${e.hdg})"/>` : ''; }).join('');
-  // Runway numbers sit at the ends of the bar: a number is painted at the threshold you land on, i.e. opposite its own heading.
-  // Parallel runways share one bar, so 21L and 21R merge into a single label (21L/R).
-  const byHdg = new Map();
-  for (const r of rwys || []) for (const e of runwayEnds(r)) byHdg.set(Math.round(e.hdg), [...(byHdg.get(Math.round(e.hdg)) || []), e.id]);
-  const rwLabels = [...byHdg].map(([hdg, ids]) => {
-    const letters = ids.map((x) => x.replace(/^\d+/, '')).filter(Boolean);
-    const [x, y] = P((hdg + 180) % 360, 27);
-    return `<text x="${x}" y="${y}" class="rwl">${ids[0].match(/^\d+/)?.[0] ?? ids[0]}${letters.join('/')}</text>`;
+  // Runway numbers are printed just outside the ring, at the end you land on (opposite the heading). Ends whose headings
+  // are under 14° apart (21L/21R, 05/06) share one label so the numbers never overprint each other; L/R letters are left to the runway table.
+  const ends = [];
+  for (const r of rwys || []) for (const e of runwayEnds(r)) ends.push({ hdg: (Math.round(e.hdg) + 180) % 360, id: e.id });
+  ends.sort((p, q) => p.hdg - q.hdg);
+  const clusters = [];
+  for (const e of ends) { const c = clusters[clusters.length - 1]; if (c && e.hdg - c.at[c.at.length - 1] < 14) { c.at.push(e.hdg); c.ids.push(e.id); } else clusters.push({ at: [e.hdg], ids: [e.id] }); }
+  const rwLabels = clusters.map((c) => {
+    const nums = [...new Set(c.ids.map((x) => x.match(/^\d+/)?.[0] ?? x))];
+    const [x, y] = P(c.at.reduce((p, q) => p + q, 0) / c.at.length, 56);
+    return `<text x="${x}" y="${y}" class="rwl">${nums.sort().join('/')}</text>`;
   }).join('');
   let arrow = '';
   if (w?.from != null) {
@@ -584,7 +600,7 @@ function compass(w, rwys = []) {
     const [x2, y2] = P(w.dir, 12);
     arrow += `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" class="arrow"/><polygon points="0,-12 -5,-22 5,-22" class="arrow-head" transform="rotate(${w.dir})"/>`;
   }
-  return raw(`<svg class="compass" viewBox="-56 -56 112 112" role="img" aria-label="Rüzgâr ${w?.dir ?? 'değişken'} derece">
+  return raw(`<svg class="compass" viewBox="-66 -66 132 132" role="img" aria-label="Rüzgâr ${w?.dir ?? 'değişken'} derece">
     <circle r="46" class="ring"/>${ticks}${runways}${rwLabels}${labels}${arrow}<circle r="2.5" class="hub"/></svg>`);
 }
 
@@ -1333,5 +1349,45 @@ function langGate() {
 
 addEventListener('hashchange', route);
 translateStatic();
+// Pano: hold the ≡ handle of a favourite card and drag it to reorder; a card stays inside its own group.
+document.addEventListener('pointerdown', (e) => {
+  const grip = e.target.closest('.fav-grip');
+  if (!grip || (e.pointerType === 'mouse' && e.button !== 0)) return;
+  const card = grip.closest('.fav'), box = card.parentElement;
+  e.preventDefault();
+  const [x0, y0] = [e.clientX, e.clientY];
+  let on = false;
+  const timer = setTimeout(() => { on = true; card.classList.add('drag'); navigator.vibrate?.(12); }, 180);
+  const move = (ev) => {
+    if (!on) { if (Math.hypot(ev.clientX - x0, ev.clientY - y0) > 10) end(); return; }
+    ev.preventDefault();
+    const over = [...box.querySelectorAll('.fav[data-id]')].find((c) => { const r = c.getBoundingClientRect();
+      return c !== card && grpOf(c.dataset.id) === grpOf(card.dataset.id) && ev.clientX >= r.left && ev.clientX <= r.right && ev.clientY >= r.top && ev.clientY <= r.bottom; });
+    if (over) box.insertBefore(card, card.compareDocumentPosition(over) & Node.DOCUMENT_POSITION_FOLLOWING ? over.nextSibling : over);
+  };
+  function end() {
+    clearTimeout(timer);
+    document.removeEventListener('pointermove', move); document.removeEventListener('pointerup', end); document.removeEventListener('pointercancel', end);
+    if (!on) return;
+    card.classList.remove('drag');
+    const swallow = (c) => c.preventDefault(); // the release must not open the airport
+    document.addEventListener('click', swallow, true);
+    setTimeout(() => document.removeEventListener('click', swallow, true), 400);
+    const ids = [...box.querySelectorAll('.fav[data-id]')].map((c) => c.dataset.id);
+    if (ids.join() !== favs.join()) saveFavs(ids);
+  }
+  document.addEventListener('pointermove', move, { passive: false }); document.addEventListener('pointerup', end); document.addEventListener('pointercancel', end);
+});
+// Keyboard: arrows on a focused handle move the card one place within its group.
+document.addEventListener('keydown', (e) => {
+  const grip = e.target.closest?.('.fav-grip');
+  if (!grip || !/^Arrow(Up|Down)$/.test(e.key)) return;
+  e.preventDefault();
+  const id = grip.closest('.fav').dataset.id, i = favs.indexOf(id), j = i + (e.key === 'ArrowUp' ? -1 : 1);
+  if (j < 0 || j >= favs.length || grpOf(favs[j]) !== grpOf(id)) return;
+  const next = [...favs]; [next[i], next[j]] = [next[j], next[i]];
+  saveFavs(next); renderPano().then(() => document.querySelector(`.fav[data-id="${id}"] .fav-grip`)?.focus());
+});
+
 if (getLang()) route(); else langGate();
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});

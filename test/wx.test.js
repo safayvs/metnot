@@ -4,7 +4,7 @@ import {
   obsDate, flightCategory, latest, decodeMetar, decodeTaf, decodeRemarks, windComponents,
   runwayEnds, sunTimes, humidity, densityAltitude, wxText, explainTokens, summaryTR, hazards, lowestBase, ceiling, freezingLevel, tafDate, tafAt, compareTaf, inPoly,
 } from '../web/wx.js';
-import { parseRasat } from '../worker/sources.js';
+import { parseRasat, parseGamet } from '../worker/sources.js';
 
 const now = new Date('2026-12-05T00:10:00Z');
 
@@ -363,4 +363,13 @@ test('sigmets: an area touching the Turkey map view is kept, a far-away one is n
   assert.ok(touchesView(box(36, 22)) === true);
   assert.ok(!touchesView(box(50, 5))); // western Europe
   assert.ok(!touchesView([]));
+});
+
+test('parseGamet: keyed by issuing aerodrome, rendered markup only (not the escaped payload)', () => {
+  const page = '<h3>GAMET</h3><span>050700</span><p>VALID 050800/051400 LTAB- LTAA ANKARA FIR/A1 BLW FL150 SECN I SIGWX : NIL=</p>'
+    + '<script>self.__next_f.push(["GAMET","050700","VALID 050800/051400 LTAB- LTAA ANKARA FIR/A1 BLW FL150"])</script>';
+  const g = parseGamet(page, ['LTAB', 'LTAC']);
+  assert.equal(g.LTAB.length, 1);
+  assert.deepEqual([g.LTAB[0].area, g.LTAB[0].from, g.LTAB[0].to], ['LTAA ANKARA FIR/A1', '050800', '051400']);
+  assert.deepEqual(g.LTAC, []);
 });

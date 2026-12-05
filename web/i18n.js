@@ -53,7 +53,7 @@ export const EN = {
   'Test bildirimi gönder': 'Send test notification', 'Test bildirimi gönderildi': 'Test notification sent',
   'Test bildirimi gönderilemedi': 'Could not send test notification', 'Bildirim servisi hata döndürdü: {s} {r}': 'Push service returned an error: {s} {r}',
   'Tümü': 'All', 'Sivil': 'Civil', 'Askeri': 'Military', 'Ortak': 'Joint', 'Kapalı': 'Closed',
-  'Yabancı': 'Foreign', 'Yabancı meydan — rapor NOAA AWC’den gelir; saatler UTC (Z).': 'Foreign airport — report from NOAA AWC; times are UTC (Z).',
+  'Yabancı': 'Foreign', 'Düzenle': 'Edit', 'Alçak seviye bölge tahmini (FL150 altı)': 'Low-level area forecast (below FL150)', 'Sıralamak için basılı tutup sürükle': 'Hold and drag to reorder', 'basılı tutup sürükleyerek sırayı değiştir': 'hold and drag to reorder', 'Yabancı meydan — rapor NOAA AWC’den gelir; saatler UTC (Z).': 'Foreign airport — report from NOAA AWC; times are UTC (Z).',
   'Haritadaki SIGMET': 'SIGMETs on the map',
   'Veri kaynakları': 'Data sources',
   'MGM Hezarfen RASAT — METAR, SPECI, TAF (askeri meydanlar dahil)': 'MGM Hezarfen RASAT — METAR, SPECI, TAF (including military airfields)',

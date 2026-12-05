@@ -42,6 +42,31 @@ export async function fromRasat(ids, hours = 0) {
   return Object.assign({}, ...parts);
 }
 
+// GAMET (low-level area forecast, below FL150) is a RASAT product too (obsType=3). A few aerodromes issue one for their
+// FIR sub-area (e.g. "LTAB- LTAA ANKARA FIR/A1"); the text is keyed by the issuing aerodrome.
+const GAMET = /GAMET\|\d{6}\|((?:LT[A-Z]{2} \d{6} )?VALID (\d{6})\/(\d{6}) (LT[A-Z]{2})- (LT[A-Z]{2} [A-Z ]*?FIR(?:\/[A-Z0-9]+)?) [^|]*?)(?:=|\|)/g;
+export function parseGamet(html, ids) {
+  const out = Object.fromEntries(ids.map((i) => [i, []]));
+  // Only the rendered markup: the Next.js payload after it repeats every report in an escaped form.
+  const text = html.split('self.__next_f')[0].replace(/<[^>]*>/g, '|').replace(/\s+/g, ' ').replace(/(\| ?)+/g, '|');
+  for (const m of text.matchAll(GAMET)) {
+    const [, body, from, to, issuer, area] = m;
+    const clean = body.replace(/^LT[A-Z]{2} \d{6} /, '').trim();
+    if (out[issuer] && !out[issuer].some((g) => g.text === clean)) out[issuer].push({ from, to, area, text: clean });
+  }
+  return out;
+}
+export async function gametFromRasat(ids) {
+  const out = {};
+  for (let i = 0; i < ids.length; i += RASAT_CHUNK) {
+    const part = ids.slice(i, i + RASAT_CHUNK);
+    const r = await fetch(`${RASAT}?${part.map((x) => `stations=${x}`).join('&')}&obsType=3&hours=0`, { headers: UA, signal: AbortSignal.timeout(9000) });
+    if (!r.ok) throw new Error(`RASAT ${r.status}`);
+    Object.assign(out, parseGamet(await r.text(), part));
+  }
+  return out;
+}
+
 async function awc(path, ids, extra = '') {
   const r = await fetch(`${AWC}/${path}?ids=${ids.join(',')}&format=json${extra}`, { headers: UA });
   if (!r.ok) throw new Error(`AWC ${r.status}`);

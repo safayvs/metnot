@@ -44,7 +44,9 @@
     :root[data-theme="light"] .k-temp { color: #c4472c; } :root[data-theme="light"] .k-press { color: #8a3cc4; }
     * { box-sizing: border-box; }
     html, body { margin: 0; }
-    html { background: var(--bg); scrollbar-color: var(--line2) var(--bg); }
+    html { background: var(--bg); scrollbar-color: var(--line2) var(--bg); scrollbar-gutter: stable; overscroll-behavior-y: none; touch-action: manipulation; -webkit-text-size-adjust: 100%; }
+    /* iOS zooms the page when a field under 16px gets focus (the airport filter was 15px) */
+    input, select, textarea { font-size: max(16px, 1em) !important; }
     body { background: var(--bg); color: var(--fg); font: 15px/1.5 var(--sans); font-feature-settings: "tnum"; -webkit-font-smoothing: antialiased; min-height: 100vh; }
     body::before { content: ''; position: fixed; inset: 0; pointer-events: none; z-index: -1;
       background: radial-gradient(80% 40% at 50% -5%, rgba(78, 168, 222, .14), transparent 70%), radial-gradient(40% 30% at 95% 0%, rgba(47, 127, 209, .10), transparent 70%); }
@@ -216,6 +218,12 @@
     .fav.skeleton { opacity: .5; }
     .fav-top { display: flex; align-items: center; gap: 8px; }
     .fav-top .cat { margin-left: auto; }
+    .gamet + .gamet { margin-top: 12px; } .gamet-h { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 12px; font-size: 13px; margin-bottom: 6px; } .gamet-raw { font-size: 12.5px; margin: 0; }
+    .fav-grip { flex: none; display: grid; place-items: center; width: 34px; height: 30px; margin: -4px -6px -4px 0; padding: 0; border: 0; background: transparent; color: var(--fg3); border-radius: 8px; touch-action: none; cursor: grab; -webkit-touch-callout: none; user-select: none; -webkit-user-select: none; }
+    .fav-grip svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
+    .fav-grip:focus-visible { outline: 2px solid var(--acc); }
+    .fav.drag { transform: scale(1.02); box-shadow: 0 10px 28px var(--shadow); border-color: var(--acc); z-index: 5; position: relative; }
+    .fav.drag .fav-grip { color: var(--acc); cursor: grabbing; }
     .fav-name { font-size: 13px; color: var(--fg2); margin-top: -4px; }
     .fav-stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px 10px; margin: 2px 0 0; }
     .fav-stats dt { font-size: 10.5px; text-transform: uppercase; letter-spacing: .8px; color: var(--fg3); }
@@ -246,12 +254,14 @@
     .t-val { font-size: 19px; font-weight: 650; margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     .t-sub { font-size: 12px; color: var(--fg2); min-height: 18px; }
     .wind-tile { grid-column: 1 / -1; display: flex; align-items: center; gap: 16px; }
-    .compass { width: 124px; height: 124px; flex-shrink: 0; }
+    .compass { width: 148px; height: 148px; flex-shrink: 0; }
+    .wind-tile .t-val { white-space: normal; overflow: visible; line-height: 1.25; }
+    .wind-tile > div:last-child { min-width: 0; flex: 1; }
     .compass .ring { fill: var(--ringbg); stroke: var(--line2); }
     .compass .tick { stroke: var(--fg3); stroke-width: .8; }
     .compass .cl { fill: var(--fg3); font: 700 8px var(--sans); text-anchor: middle; dominant-baseline: central; }
     .compass .rwy { fill: rgba(169, 184, 211, .22); stroke: rgba(169, 184, 211, .5); stroke-width: .6; }
-    .compass .rwl { fill: var(--fg); font: 700 8px var(--mono); text-anchor: middle; dominant-baseline: central; paint-order: stroke; stroke: var(--ringbg); stroke-width: 2px; }
+    .compass .rwl { fill: var(--fg2); font: 700 7px var(--mono); text-anchor: middle; dominant-baseline: central; paint-order: stroke; stroke: var(--ringbg); stroke-width: 2px; }
     #sigslot:empty, #altslot:empty { display: none; }
     .compass .arrow { stroke: var(--warn); stroke-width: 2.4; stroke-linecap: round; }
     .compass .arrow-head { fill: var(--warn); }
@@ -467,7 +477,7 @@
     .sig-top { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 2px; }
     .sig details { margin-top: 4px; } .sig summary { cursor: pointer; color: var(--acc); }
     .sig pre.raw { white-space: pre-wrap; margin: 6px 0 0; font-size: 12px; }
-    @media (max-width: 899px) { .nav a { font-size: 10.5px; padding: 7px 2px; } }
+    @media (max-width: 899px) { .nav a { font-size: 10.5px; padding: 7px 2px; } .nav { transform: translateZ(0); will-change: transform; } }
   .tag.foreign{background:rgba(255,184,76,.16);color:#ffb84c;border-color:rgba(255,184,76,.4)}
 .foreign-note{display:flex;gap:8px;align-items:center;margin:0 0 12px;padding:9px 12px;border-radius:12px;background:rgba(255,184,76,.1);border:1px solid rgba(255,184,76,.35);font-size:13px}
 .foreign-note svg{flex:none;width:16px;height:16px}
@@ -486,7 +496,6 @@
 
   <nav class="nav" aria-label="Ana menü">
     <a href="#/" data-r=""><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/></svg><span data-t>Pano</span></a>
-    <a href="#/fav" data-r="fav"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1L3.2 9.5l6.1-.9z"/></svg><span data-t>Favoriler</span></a>
     <a href="#/map" data-r="map"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4L3 6v14l6-2 6 2 6-2V4l-6 2z"/><path d="M9 4v14M15 6v14"/></svg><span data-t>Harita</span></a>
     <a href="#/route" data-r="route"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="5.5" cy="18.5" r="2.5"/><circle cx="18.5" cy="5.5" r="2.5"/><path d="M8 18.5h6a3.5 3.5 0 0 0 0-7h-4a3.5 3.5 0 0 1 0-7h5.5"/></svg><span data-t>Rota</span></a>
     <a href="#/list" data-r="list"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 6h13M8 12h13M8 18h13"/><circle cx="3.5" cy="6" r="1"/><circle cx="3.5" cy="12" r="1"/><circle cx="3.5" cy="18" r="1"/></svg><span data-t>Meydanlar</span></a>
