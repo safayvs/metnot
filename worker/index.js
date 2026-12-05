@@ -53,7 +53,7 @@ export default {
     if (route === '/api/gamet') {
       const lt = ids.length ? ids.filter((i) => i.startsWith('LT')).slice(0, 10) : GAMET_ISSUERS; // no ids: every issuer
       if (!lt.length) return json({ error: 'LT ile başlayan ids gerekli' }, 400);
-      return cached(`${url.origin}/api/gamet?ids=${lt}`, ctx, 900, async () => ({ body: { fetchedAt: new Date().toISOString(), gamet: await gametFromRasat(lt) }, ok: true }));
+      return cached(`${url.origin}/api/gamet?v=2&ids=${lt}`, ctx, 900, async () => ({ body: { fetchedAt: new Date().toISOString(), gamet: await gametFromRasat(lt) }, ok: true }));
     }
     if (route !== '/api/wx' && route !== '/api/airport') return new Response('Not found', { status: 404 });
     if (!ids.length) return json({ error: 'ids parametresi gerekli (örn. ?ids=LTAD,LTBA)' }, 400);

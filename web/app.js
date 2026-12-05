@@ -325,7 +325,6 @@ async function renderFavs() {
     ${searchBox(false)}
     <div class="section-head"><h2>${tt('Favoriler')}</h2><span class="count" id="favcount">${favs.length}</span>
       <button class="btn ghost sm" data-action="clear-favs">${tt('Tümünü kaldır')}</button></div>
-    <p class="muted small">${tt("Pano'daki kartlar bu sırayla gösterilir; oklarla düzenleyebilirsiniz.")}</p>
     <ul id="favlist" class="card flist"></ul>`);
   mountSearch(view);
   paintFavs();
@@ -346,7 +345,7 @@ const subOf = (g) => g.area.match(/FIR\/(\w+)/)?.[1] || '';
 const gametBody = (g, o = {}) => html`<details class="gamet" name="gamet"${o.open ? ' open' : ''}>
   <summary><span class="gamet-t"><b>${o.id ? `${g.id} · ` : ''}${subOf(g) || g.area}</b><span class="muted small">${o.name || g.area}</span></span><span class="muted small gamet-v">${g.from.slice(2, 4)}:${g.from.slice(4)}–${g.to.slice(0, 2) === g.from.slice(0, 2) ? '' : `${g.to.slice(0, 2)}. gün `}${g.to.slice(2, 4)}:${g.to.slice(4)}Z</span></summary>
   <div class="gamet-b" data-view="exp"><div class="seg" role="tablist"><button class="on" data-action="gview" data-v="exp">${tt('Açıklama')}</button><button data-action="gview" data-v="raw">${tt('Ham metin')}</button></div><div class="g-exp">${explainGamet(g.text).sections.map((s) => html`<h3>${s.title}</h3>${s.fields.map((f) => html`<div class="gf"><b>${f.label}</b><ul>${f.items.map((i) => html`<li>${i}</li>`)}</ul></div>`)}`)}
-  </div><pre class="raw gamet-raw">${g.raw || g.text}</pre></div></details>`;
+  </div><pre class="raw gamet-raw">${g.raw || g.text.replace(/ (?=SECN |SFC WIND|SFC VIS|SIGWX|SIG CLD|MT OBSC|ICE |TURB|SIGMET APPL|HAZARDOUS|PSYS|WIND\/T|CLD|FZLVL|MNM QNH|SEA |VA |LTA|LTB)/g, '\n')}</pre></div></details>`;
 const gametCard = (list) => html`<section class="card" data-fold="open">
   <div class="card-head"><h2>GAMET</h2><span class="muted small">${tt('Alçak seviye bölge tahmini (FL150 altı)')}</span></div>
   ${list.map((g) => gametBody(g))}
@@ -356,10 +355,9 @@ const gametCard = (list) => html`<section class="card" data-fold="open">
 async function renderGamet() {
   setTitle('GAMET');
   view.innerHTML = val(html`<div class="section-head"><h2>GAMET</h2><button class="btn ghost sm" data-action="refresh">${ic.refresh}${tt('Yenile')}</button></div>
-    <p class="muted small">${tt('Alçak seviye bölge tahminleri (FL150 altı), FIR alt bölgesine göre sıralı. Her tahmin, yayınlayan meydanın bölgesi içindir.')}</p>
     <div id="gamets"><div class="loading">${tt('Yükleniyor…')}</div></div>`);
   try {
-    const { data, offline } = await api('/api/gamet');
+    const { data, offline } = await api('/api/gamet?v=2');
     if (!$('#gamets')) return;
     const all = Object.entries(data.gamet || {}).flatMap(([id, l]) => l.map((g) => ({ ...g, id })))
       .sort((a, b) => subOf(a).localeCompare(subOf(b), 'tr', { numeric: true }) || a.id.localeCompare(b.id));
@@ -459,7 +457,7 @@ async function renderDetail(id) {
     ${info ? airportBlock(info, now) : ''}
     ${notamCard(id)}`);
   foldCards();
-  if (id.startsWith('LT')) api(`/api/gamet?ids=${id}`).then(({ data }) => {
+  if (id.startsWith('LT')) api(`/api/gamet?v=2&ids=${id}`).then(({ data }) => {
     const g = data.gamet?.[id] || [];
     if (g.length && location.hash === `#/ap/${id}` && $('#gametslot')) $('#gametslot').innerHTML = val(gametCard(g));
   }).catch(() => {});
@@ -733,7 +731,7 @@ let listKind = 'all';
 let paintList = null;
 
 async function renderList() {
-  setTitle('Meydanlar');
+  setTitle(tt('Meydanlar'));
   await catalogReady;
   const list = Object.values(catalog);
   view.innerHTML = val(html`
@@ -901,7 +899,7 @@ function paintMap() {
 }
 
 async function renderMap() {
-  setTitle('Harita');
+  setTitle(tt('Harita'));
   await catalogReady;
   const list = Object.values(catalog).filter((s) => s.lat != null);
   mapInfo = {};
@@ -931,7 +929,6 @@ async function renderMap() {
       <div class="mzoom"><button data-action="mzoom" data-f="1.6" aria-label="Yakınlaştır">+</button><button data-action="mzoom" data-f="0.625" aria-label="Uzaklaştır">−</button><button data-action="mzoom" data-f="0" id="mzr" aria-label="Haritayı sıfırla" hidden>⟲</button></div>
       </div>
       <div id="legend" class="legend"></div>
-      <p class="muted small">İl sınırları sadeleştirilmiştir. Renkler son METAR’dan hesaplanır; soluk nokta 1 saatten eski rasat demektir. Yakınlaştırmak için + / − (klavyede de), iki parmak ya da Ctrl+tekerlek; kaydırmak için sürükleyin veya ok tuşlarını kullanın. Yakınlaşınca il ve meydan adları görünür.</p>
     </section>
     <section id="mapsel" class="card"><span class="muted">Bir meydana ya da il sınırına dokunun.</span></section>
     <div id="maplist"></div>`);
@@ -1034,7 +1031,7 @@ const RANK = { VFR: 0, MVFR: 1, IFR: 2, LIFR: 3 };
 const ROLE_TR = { dep: 'Kalkış', dst: 'Varış', alt: 'Yedek' };
 
 async function renderRoute() {
-  setTitle('Rota');
+  setTitle(tt('Rota'));
   await catalogReady;
   const saved = store.get('metnot.route', { dep: '', dst: '', alt: '' });
   view.innerHTML = val(html`
@@ -1085,7 +1082,7 @@ async function routeExtras(ids) {
   const lt = ids.filter((i) => i.startsWith('LT'));
   const [sig, gm] = await Promise.all([
     loadSigmets().catch(() => []),
-    lt.length ? api(`/api/gamet?ids=${lt.join(',')}`).then((r) => r.data.gamet || {}).catch(() => ({})) : {},
+    lt.length ? api(`/api/gamet?v=2&ids=${lt.join(',')}`).then((r) => r.data.gamet || {}).catch(() => ({})) : {},
   ]);
   const hits = sig.filter((g) => ids.some((i) => catalog[i]?.lat != null && inPoly(catalog[i].lat, catalog[i].lon, g.coords)));
   const gam = ids.flatMap((i) => (gm[i] || []).map((g) => ({ ...g, id: i })));
@@ -1178,6 +1175,7 @@ if (settings.push) pushSync(true).catch(() => {}); // renews the subscription an
 // ---------- shell ----------
 function setTitle(t) {
   document.title = `${t} · metnot`;
+  $('#ptitle').textContent = t;
   const r = (location.hash.split('/')[1] || '');
   document.querySelectorAll('.nav a').forEach((a) => a.setAttribute('aria-current', a.dataset.r === (r === 'ap' ? '' : r) ? 'page' : 'false'));
 }
