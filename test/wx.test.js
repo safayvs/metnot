@@ -336,3 +336,10 @@ test('fromRasat: an empty 200 page is retried once, and an answer with no report
     assert.equal(out.LTAD.metar.length, 1);
   } finally { globalThis.fetch = real; }
 });
+
+test('service worker: handles push and notification clicks, and takes over at once', async () => {
+  const { readFile } = await import('node:fs/promises');
+  const sw = await readFile(new URL('../web/sw.js', import.meta.url), 'utf8');
+  for (const ev of ["'push'", "'notificationclick'", "'fetch'"]) assert.ok(sw.includes(`addEventListener(${ev}`), ev);
+  assert.ok(sw.includes('showNotification') && sw.includes('skipWaiting') && sw.includes('clients.claim'));
+});

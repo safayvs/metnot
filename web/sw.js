@@ -1,11 +1,12 @@
 // App shell offline cache. API data is not cached here: the app keeps the last response itself
 // so it can mark it as stale.
-const CACHE = 'metnot-v13';
+const CACHE = 'metnot-v14';
 const SHELL = ['/', '/app.js', '/wx.js', '/tpl.js', '/charts.js', '/mapkit.js', '/i18n.js', '/stations.json', '/fonts/InterVariable.woff2', '/manifest.webmanifest', '/icon.svg', '/icon-192.png', '/icon-512.png', '/icon-maskable-512.png', '/apple-touch-icon.png', '/favicon-32.png', '/tr-iller.js'];
 
-self.addEventListener('install', (e) => e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL))));
+// skipWaiting + claim: a new worker (e.g. one that can show push notifications) takes over at once, not after every window is closed.
+self.addEventListener('install', (e) => e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting())));
 self.addEventListener('activate', (e) =>
-  e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k !== CACHE).map((k) => caches.delete(k))))),
+  e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k !== CACHE).map((k) => caches.delete(k)))).then(() => self.clients.claim())),
 );
 self.addEventListener('fetch', (e) => {
   const url = new URL(e.request.url);
@@ -22,9 +23,24 @@ self.addEventListener('fetch', (e) => {
   );
 });
 
-// Tapping a metnot alert brings the app to the front (or opens it).
+// Server push (new METAR/SPECI): the push has no payload, so ask the worker what is new.
+// A push must always end in a visible notification (iOS drops subscriptions that stay silent).
+self.addEventListener('push', (e) => e.waitUntil((async () => {
+  let items = [];
+  try {
+    const sub = await self.registration.pushManager.getSubscription();
+    const r = await fetch('/api/push/pending', { method: 'POST', body: JSON.stringify({ endpoint: sub.endpoint }) });
+    items = (await r.json()).items || [];
+  } catch { /* offline: fall through to the generic message */ }
+  if (!items.length) items = [{ id: 'x', title: 'metnot', body: 'Favori meydanlarında yeni gözlem var.' }];
+  await Promise.all(items.map((i) => self.registration.showNotification(i.title, {
+    body: i.body, icon: '/icon-192.png', badge: '/favicon-32.png', tag: `metar-${i.id}`, data: { url: i.id === 'x' ? '/' : `/#/ap/${i.id}` },
+  })));
+})()));
+
+// Tapping a metnot notification brings the app to the front (or opens it) on the right page.
 self.addEventListener('notificationclick', (e) => {
   e.notification.close();
-  e.waitForClients = true;
-  e.waitUntil(self.clients.matchAll({ type: 'window' }).then((cs) => (cs[0] ? cs[0].focus() : self.clients.openWindow('/'))));
+  const url = e.notification.data?.url || '/';
+  e.waitUntil(self.clients.matchAll({ type: 'window' }).then((cs) => (cs[0] ? cs[0].focus().then((c) => c.navigate(url).catch(() => {})) : self.clients.openWindow(url))));
 });
