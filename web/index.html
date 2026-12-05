@@ -594,7 +594,13 @@
     .fav-note { min-height: 1.4em; font-size: 12.5px; line-height: 1.4; color: var(--warn); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     .fav-note.br { display: flex; align-items: center; gap: 6px; font-weight: 600; } .fav-note .ic { width: 14px; height: 14px; flex: none; }
     .fav-foot { padding-top: 2px; }
-    .route-grid { grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr)); }
+    .route-grid { grid-template-columns: repeat(auto-fill, minmax(min(100%, 290px), 1fr)); align-items: stretch; }
+    .route-card { gap: 6px; min-height: 176px; padding: 14px 14px 12px; }
+    .route-card .fav-foot { margin-top: auto; }
+    .fav-note.taf { color: var(--fg3); }
+    /* detail tiles: a lone last tile fills its row instead of leaving a hole */
+    @media (max-width: 639px) { .tiles > :last-child:nth-child(odd):not(:first-child) { grid-column: 1 / -1; } }
+    @media (min-width: 640px) { .tiles > :last-child:not(.wind-tile) { grid-column: 1 / -1; } }
 </style>
 </head>
 <body>

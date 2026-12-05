@@ -1245,8 +1245,14 @@ function routeCard(role, id, st, now, when, offs) {
       <div class="route-role">${ROLE_TR[role]}${when ? html` <span class="muted">· ${role === 'dep' ? 'ETD' : 'ETA'} ${hhmmZ(when)}</span>` : ''}</div>
       <div class="fav-top"><span class="icao">${id}</span>${milBadge(info)}${catBadge(cat)}</div>
       <div class="fav-name">${info?.name || ''}</div>
-      ${d ? html`<p class="small">${line}</p>${fcLine ? html`<p class="small muted">TAF (${fcWhen}): ${fcLine}${win ? html` · çevresinde en kötü <b>${win}</b>` : ''}</p>` : ''}
-        <div class="fav-foot"><span class="${(now - t) / 60000 > STALE_MIN ? 'stale' : ''}">${hhmmZ(t)} · ${ageText(now - t)}</span></div>` : html`<p class="muted small">Güncel METAR yok${info?.mil ? ' — meydan kapalı olabilir' : ''}.</p>`}
+      ${d ? html`<dl class="fav-stats">
+          <div><dt>Rüzgâr</dt><dd>${windText(d.wind)}</dd></div>
+          <div><dt>Görüş</dt><dd>${visText(d.vis)}</dd></div>
+          <div><dt>Tavan</dt><dd>${ceil != null ? altText(ceil) : d.cavok ? 'CAVOK' : '—'}</dd></div>
+        </dl>
+        <div class="fav-sub">${[d.temp != null ? `${d.temp}°C` : '', d.qnh ? pressText(d.qnh) : ''].filter(Boolean).join(' · ')}</div>
+        <div class="fav-note taf" title="${esc(fcLine ? `TAF (${fcWhen}): ${fcLine}${win ? ` · çevresinde en kötü ${win}` : ''}` : '')}">${fcLine ? html`TAF ${fcWhen}: ${fcLine}${win ? html` · en kötü <b>${win}</b>` : ''}` : ''}</div>
+        <div class="fav-foot"><span class="${(now - t) / 60000 > STALE_MIN ? 'stale' : ''}">${hhmmZ(t)} · ${ageText(now - t)}</span></div>` : html`<div class="fav-msg">Güncel METAR yok${info?.mil ? ' — meydan kapalı olabilir' : ''}</div>`}
     </a>`,
   };
 }
