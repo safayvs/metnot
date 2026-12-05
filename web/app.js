@@ -392,11 +392,9 @@ function favCard(id, st, now) {
             <div><dt>Rüzgâr</dt><dd>${windText(d.wind)}</dd></div>
             <div><dt>Görüş</dt><dd>${visText(d.vis)}</dd></div>
             <div><dt>Tavan</dt><dd>${ceil != null ? altText(ceil) : d.cavok ? 'CAVOK' : '—'}</dd></div>
-            <div><dt>Sıc.</dt><dd>${d.temp != null ? `${d.temp}°C` : '—'}</dd></div>
-            <div><dt>QNH</dt><dd>${d.qnh ? pressText(d.qnh) : '—'}</dd></div>
           </dl>
-          ${breaches(d).length ? html`<div class="fav-br">${ic.warn}${breaches(d).map((b) => b.text).join(' · ')}</div>` : ''}
-          ${d.wx.length ? html`<div class="fav-wx">${d.wx.map(wxText).join(', ')}</div>` : ''}`}
+          <div class="fav-sub">${[d.temp != null ? `${d.temp}°C` : '', d.qnh ? pressText(d.qnh) : ''].filter(Boolean).join(' · ')}</div>
+          <div class="fav-note ${breaches(d).length ? 'br' : ''}" title="${esc(breaches(d).length ? breaches(d).map((b) => b.text).join(' · ') : d.wx.map(wxText).join(', '))}">${breaches(d).length ? html`${ic.warn}${breaches(d).map((b) => b.text).join(' · ')}` : d.wx.map(wxText).join(', ')}</div>`}
       <div class="fav-foot">${t ? html`<span class="${min > STALE_MIN ? 'stale' : ''}">${hhmmZ(t)} · ${ageText(now - t)}</span>` : html`<span></span>`}
         ${fcat ? html`<span class="fc" title="TAF tahmini: şu an için beklenen kategori">Tahmin ${catBadge(fcat)}</span>` : ''}</div>
     </a>`;
@@ -922,9 +920,9 @@ async function renderMap() {
   view.innerHTML = val(html`
     <div class="section-head"><h2>Harita</h2><span class="count">${list.length}</span>
       <div class="seg" role="group" aria-label="Tür">${seg('mapseg', USES, 'all')}</div></div>
-    <div class="map-find"><input id="mapq" type="search" list="mapicaos" placeholder="Meydan ara: ICAO ya da isim" autocomplete="off" spellcheck="false" aria-label="Haritada meydan ara">
+    <div class="map-find"><input id="mapq" type="search" list="mapicaos" placeholder="Meydan ara" autocomplete="off" spellcheck="false" aria-label="Haritada meydan ara">
       <datalist id="mapicaos">${list.map((s) => html`<option value="${s.id}">${s.name}</option>`)}</datalist>
-      <button class="btn sm" data-action="maploc" type="button">${ic.pin || '◎'} Yakınımdaki</button></div>
+      <button class="btn sm" data-action="maploc" type="button">${ic.pin || '◎'} Yakınım</button></div>
     <section class="card map-card">
       <div class="map-tools">
         <div class="seg" role="group" aria-label="Katman">${seg('maplayer', LAYERS, mapLayer)}</div>
