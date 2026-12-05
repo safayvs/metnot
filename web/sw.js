@@ -1,7 +1,7 @@
 // App shell offline cache. API data is not cached here: the app keeps the last response itself
 // so it can mark it as stale.
-const CACHE = 'metnot-v45';
-const SHELL = ['/', '/app.js', '/wx.js', '/tpl.js', '/charts.js', '/mapkit.js', '/routemap.js', '/i18n.js', '/stations.json', '/fonts/InterVariable.woff2', '/manifest.webmanifest', '/icon.svg', '/icon-192.png', '/icon-512.png', '/icon-maskable-512.png', '/apple-touch-icon.png', '/favicon-32.png', '/tr-iller.js'];
+const CACHE = 'metnot-v47';
+const SHELL = ['/', '/app.js', '/wx.js', '/tpl.js', '/charts.js', '/mapkit.js', '/routemap.js', '/i18n.js', '/i18n-en.js', '/stations.json', '/fonts/InterVariable.woff2', '/manifest.webmanifest', '/icon.svg', '/icon-192.png', '/icon-512.png', '/icon-maskable-512.png', '/apple-touch-icon.png', '/favicon-32.png', '/tr-iller.js'];
 
 // skipWaiting + claim: a new worker (e.g. one that can show push notifications) takes over at once, not after every window is closed.
 self.addEventListener('install', (e) => e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting())));

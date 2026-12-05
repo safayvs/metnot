@@ -63,6 +63,10 @@ export const EN = {
   'Bildirimler açık': 'Notifications on', 'Bu cihazda yalnızca uygulama açıkken uyarı gelir': 'On this device alerts appear only while the app is open',
   'Bildirim izni yok: yalnızca uygulama içi uyarı': 'No notification permission: in-app alerts only',
   'Ayar kaydedildi': 'Setting saved', 'Eşik kaydedildi': 'Threshold saved', 'Eşik kapatıldı': 'Threshold turned off',
+  'Uygulama yüklendi': 'App installed', 'ICAO kodu 4 harf/rakam olmalı': 'ICAO code must be 4 letters/digits', 'En çok 4 ara nokta eklenebilir': 'At most 4 waypoints can be added',
+  'Yer hızı 40–700 kt arasında olmalı': 'Ground speed must be between 40 and 700 kt', 'Konum desteklenmiyor': 'Location is not supported', 'Yakında meydan bulunamadı': 'No airport found nearby',
+  'Konum alınamadı; izin verilmemiş olabilir': 'Could not get location; permission may be denied', 'Brifing panoya kopyalandı': 'Briefing copied to clipboard', 'Paylaşılamadı': 'Could not share',
+  'Rota silindi': 'Route deleted', 'Önce brifing alın': 'Get a briefing first', 'Panoya kopyalandı': 'Copied to clipboard', 'Kopyalanamadı': 'Could not copy', 'Tüm favoriler kaldırıldı': 'All favorites removed',
   // first run
   'Dil seçin': 'Choose your language', 'Daha sonra Ayarlar’dan değiştirebilirsiniz.': 'You can change this later in Settings.',
 };

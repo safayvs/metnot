@@ -7,6 +7,7 @@ import {
 } from './wx.js';
 import { routeMapSvg } from './routemap.js';
 import { t as tt, getLang, setLang, translateStatic } from './i18n.js';
+import { startEnDom, trEn } from './i18n-en.js';
 import { ILLER } from './tr-iller.js';
 import { raw, esc, val, html, pad, hhmmZ } from './tpl.js';
 import { chartsBlock } from './charts.js';
@@ -427,7 +428,7 @@ async function renderDetail(id) {
   const tafD = taf && decodeTaf(taf);
   const min = t ? (now - t) / 60000 : null;
   const elev = info?.elev ?? null;
-  brief = d ? briefText(id, info, m, d, taf, t) : '';
+  brief = d ? trEnIf(briefText(id, info, m, d, taf, t)) : '';
 
   view.innerHTML = val(html`
     <div class="detail-top">
@@ -497,6 +498,7 @@ function foldCards() {
     sec.replaceWith(det);
   }
 }
+const trEnIf = (x) => (getLang() === 'en' ? trEn(x) : x);
 let brief = ''; // plain-text briefing of the airport on screen, for the share button
 function briefText(id, info, m, d, taf, t) {
   const ceil = ceiling(d);
@@ -1200,7 +1202,7 @@ async function renderRoute(arg) {
         `Durum: ${VD[vd.level]} — ${vd.reasons.map((r) => r.text).join('; ')}`, '',
         ...cards.map((c) => c.text), ...(chk ? ['', `Yedek kontrolü: ${chk.text}`] : []),
         ...(enRows.some((s) => s.d) ? ['', 'Rota üzerindeki meydanlar:', ...enRows.filter((s) => s.d).map(enLine)] : []),
-        ...extra.text, '', `${location.origin}/#/route/${routeKey(v)}`, 'metnot — bilgilendirme amaçlıdır, resmi brifing değildir.'].join('\n');
+        ...extra.text, '', `${location.origin}/#/route/${routeKey(v)}`, 'metnot — bilgilendirme amaçlıdır, resmi brifing değildir.'].map(trEnIf).join('\n');
       $('#routeshare').hidden = false;
       const mapPts = [...mainCards, ...(altCard ? [altCard] : [])].filter((c) => catalog[c.id]?.lat != null).map((c) => ({ id: c.id, role: c.role, lat: catalog[c.id].lat, lon: catalog[c.id].lon, cat: c.cat }));
       const legRow = (l) => html`<li class="tl-leg"><span>${l.crs}° · ${l.nm} NM${l.min != null ? ` · ${durText(l.min)}` : ''}</span></li>`;
@@ -1609,6 +1611,8 @@ addEventListener('focus', takeNav);
 function chooseLang(l) {
   setLang(l);
   translateStatic();
+  route();
+  startEnDom();
 }
 
 // First launch: ask for a language before showing anything.
@@ -1626,6 +1630,7 @@ function langGate() {
     el.remove();
     translateStatic();
     route();
+    startEnDom();
   });
   document.body.append(el);
   el.querySelector('button').focus();
@@ -1633,6 +1638,7 @@ function langGate() {
 
 addEventListener('hashchange', route);
 translateStatic();
+startEnDom();
 // Pano: hold the ≡ handle of a favourite card and drag it to reorder; a card stays inside its own group.
 document.addEventListener('pointerdown', (e) => {
   const grip = e.target.closest('.fav-grip');

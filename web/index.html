@@ -650,6 +650,11 @@
       #rprint pre { white-space: pre-wrap; word-break: break-word; margin: 0; font: 11.5px/1.45 ui-monospace, Menlo, Consolas, monospace; }
       #rprint .pr-stop { break-inside: avoid; } #rprint .pr-foot { margin-top: 14px; color: #555; font-size: 11px; }
     }
+    /* one heading style everywhere: normal case, like the page title in the header (small data labels stay capitals) */
+    .card-head h2, .section-head h2, .ios-h, .sub-head, .grp-head, .gamet-b h3 { text-transform: none; letter-spacing: 0; }
+    .card-head h2, .section-head h2 { font-size: 15px; font-weight: 650; color: var(--fg); }
+    .ios-h, .sub-head, .grp-head { font-size: 13.5px; font-weight: 650; color: var(--fg2); }
+    .gamet-b h3 { font-size: 13.5px; font-weight: 650; }
     .btn[hidden], .icon-btn[hidden] { display: none; }
     .chip-x { display: inline-flex; align-items: stretch; max-width: 100%; } .chip-x .chip { border-top-right-radius: 0; border-bottom-right-radius: 0; border-right: 0; }
     .chip-del { min-height: 36px; width: 34px; border: 1px solid var(--line2); border-radius: 0 999px 999px 0; background: linear-gradient(180deg, var(--card2), var(--card)); color: var(--fg3); font-size: 12px; cursor: pointer; -webkit-appearance: none; touch-action: manipulation; } .chip-del:active { color: var(--ifr); }
