@@ -742,6 +742,7 @@ function renderInfo() {
       ${group('', row(tt('Dil'), seg('lang', getLang() || 'tr', [['tr', 'Türkçe'], ['en', 'English']], 'data-lang="1"')))}
       ${group(tt('Bildirimler'),
         row(tt('Favori meydanlar için bildirim'), tgl('alerts', settings.alerts), settings.alerts ? (settings.push ? tt('Uygulama kapalıyken de gelir.') : tt('Bu cihazda yalnızca uygulama açıkken uyarı gelir.')) : tt('Açınca bildirim izni istenir.')))}
+      ${settings.alerts && settings.push ? group('', html`<button class="ios-r link" data-action="push-test">${tt('Test bildirimi gönder')}</button>`) : ''}
       ${settings.alerts ? group(tt('Bildirim türleri'), NOTIF_TYPES.map(([k, l, d]) => row(tt(l), tgl('ntype', types[k], `data-k="${k}"`), tt(d)))) : ''}
       ${group(tt('Görünüm'), row(tt('Tema'), seg('theme', settings.theme, [['auto', tt('Sistem')], ['dark', tt('Koyu')], ['light', tt('Açık')]], 'data-pref="theme"')))}
       ${group(tt('Birimler'), [
@@ -1171,6 +1172,12 @@ document.addEventListener('click', async (e) => {
     $('#mapsel .icao') && catalog[$('#mapsel .icao').textContent] && mapSelect($('#mapsel .icao').textContent);
   } else if (action === 'mapil-sel') {
     mapProvince(+el.dataset.i);
+  } else if (action === 'push-test') {
+    try {
+      const sub = await (await navigator.serviceWorker.ready).pushManager.getSubscription();
+      const res = await postJson('/api/push/test', { endpoint: sub.endpoint });
+      toast(res.status === 201 ? tt('Test bildirimi gönderildi') : tt('Bildirim servisi hata döndürdü: {s} {r}', { s: res.status, r: res.reason || '' }), null, res.status === 201 ? 'ok' : 'warn');
+    } catch { toast(tt('Test bildirimi gönderilemedi'), null, 'warn'); }
   } else if (action === 'install') {
     if (!installEv) return;
     installEv.prompt();

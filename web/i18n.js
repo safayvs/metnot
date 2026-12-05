@@ -50,6 +50,8 @@ export const EN = {
   'Veriler 5 dakika önbellekte tutulur. Çevrimdışıyken son alınan veri gösterilir ve bu açıkça belirtilir.': 'Data is cached for 5 minutes. When offline the last received data is shown and clearly marked.',
   'Bilgilendirme amaçlıdır; operasyonel kullanım için değildir. Resmi meteoroloji brifingi, AIP veya NOTAM\'ın yerini tutmaz.': 'For information only; not for operational use. Not a substitute for an official weather briefing, AIP or NOTAM.',
   'km/sa': 'km/h', 'Güneş': 'Sun', 'Diğer': 'Other',
+  'Test bildirimi gönder': 'Send test notification', 'Test bildirimi gönderildi': 'Test notification sent',
+  'Test bildirimi gönderilemedi': 'Could not send test notification', 'Bildirim servisi hata döndürdü: {s} {r}': 'Push service returned an error: {s} {r}',
   'Veri kaynakları': 'Data sources',
   'MGM Hezarfen RASAT — METAR, SPECI, TAF (askeri meydanlar dahil)': 'MGM Hezarfen RASAT — METAR, SPECI, TAF (including military airfields)',
   'NOAA aviationweather.gov — METAR, TAF, meydan/pist bilgisi': 'NOAA aviationweather.gov — METAR, TAF, airport/runway data',

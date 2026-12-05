@@ -70,6 +70,16 @@ async function fetchAll(ids) {
   return data;
 }
 
+// An empty push: the service worker then asks /api/push/pending what to show. Returns what the push service said.
+async function sendPush(s, keys, now = new Date()) {
+  try {
+    const r = await fetch(s.sub.endpoint, { method: 'POST', headers: { Authorization: await vapidAuth(s.sub.endpoint, keys, s.site), TTL: '3600', Urgency: 'high', 'Content-Length': '0' } });
+    return { t: now.toISOString(), status: r.status, reason: r.ok ? undefined : (await r.text()).slice(0, 160) };
+  } catch (e) {
+    return { t: now.toISOString(), status: 'fetch-error', reason: String(e.message || e).slice(0, 160) };
+  }
+}
+
 // The cron already has fresh data for every subscriber's favourites: put it where /api/wx looks, so the
 // app's first open after a quiet spell is answered from cache instead of waiting for the slow upstream.
 async function prewarm(subs, data, now) {
@@ -103,10 +113,8 @@ export async function runPush(env) {
     s.last = last;
     s.pending = [...(s.pending || []), ...items].slice(-MAX_PENDING);
     if (items.length) {
-      const r = await fetch(s.sub.endpoint, { method: 'POST', headers: { Authorization: await vapidAuth(s.sub.endpoint, keys, s.site), TTL: '3600', Urgency: 'high', 'Content-Length': '0' } }).catch(() => null);
-      if (r && (r.status === 404 || r.status === 410)) { await env.SUBS.delete(name); continue; }
-      // Kept so a missing notification can be diagnosed: what the push service answered.
-      s.push = { t: now.toISOString(), status: r ? r.status : 'fetch-error', reason: r && !r.ok ? (await r.text()).slice(0, 120) : undefined };
+      s.push = await sendPush(s, keys, now); // kept so a missing notification can be diagnosed
+      if (s.push.status === 404 || s.push.status === 410) { await env.SUBS.delete(name); continue; }
     }
     await env.SUBS.put(name, JSON.stringify(s), { expirationTtl: TTL });
   }
@@ -126,6 +134,14 @@ export async function pushRoute(req, env, url) {
   if (typeof endpoint !== 'string' || endpoint.length > 1000 || !PUSH_HOST.test(endpoint)) return json({ error: 'Geçersiz abonelik' }, 400);
   const name = await subKey(endpoint);
   if (route === '/api/push/unsub') { await env.SUBS.delete(name); return json({ ok: true }); }
+  if (route === '/api/push/test') { // the "send test notification" button
+    const s = await env.SUBS.get(name, 'json');
+    if (!s) return json({ error: 'Abonelik bulunamadı' }, 404);
+    s.pending = [...(s.pending || []), { id: 'x', title: 'metnot', body: 'Test bildirimi — bildirimler çalışıyor.' }].slice(-MAX_PENDING);
+    await env.SUBS.put(name, JSON.stringify(s), { expirationTtl: TTL });
+    const res = await sendPush(s, await vapidKeys(env));
+    return json(res);
+  }
   if (route === '/api/push/pending') {
     const s = await env.SUBS.get(name, 'json');
     if (!s?.pending?.length) return json({ items: [] });
