@@ -818,11 +818,21 @@ export function utcTime(hhmm, now = new Date(), after = null) {
   if (after ? d < after : d < now - 2 * 3600e3) d = new Date(d.getTime() + 86400e3);
   return d;
 }
-// "LTAC-LTFM-LTBA" <-> {dep, dst, alt}
-export const routeKey = (r) => [r.dep, r.dst, r.alt].filter(Boolean).join('-');
+// "LTAC-LTFM-LTBA?via=LTAF.LTBF&gs=120" <-> {dep, dst, alt, via?, gs?}; via and gs only when present
+export const routeKey = (r) => {
+  const q = [r.via?.length ? `via=${r.via.join('.')}` : '', r.gs ? `gs=${r.gs}` : ''].filter(Boolean).join('&');
+  return [r.dep, r.dst, r.alt].filter(Boolean).join('-') + (q ? `?${q}` : '');
+};
 export function parseRouteKey(s) {
-  const p = String(s || '').toUpperCase().split('-');
-  return p.length >= 2 && p.length <= 3 && p.every((x) => /^[A-Z0-9]{4}$/.test(x)) ? { dep: p[0], dst: p[1], alt: p[2] || '' } : null;
+  const [base, query = ''] = String(s || '').toUpperCase().split('?');
+  const p = base.split('-');
+  if (!(p.length >= 2 && p.length <= 3 && p.every((x) => /^[A-Z0-9]{4}$/.test(x)))) return null;
+  const r = { dep: p[0], dst: p[1], alt: p[2] || '' };
+  const q = Object.fromEntries(query.split('&').map((x) => x.split('=')));
+  const via = (q.VIA || '').split('.').filter((x) => /^[A-Z0-9]{4}$/.test(x)).slice(0, 4);
+  if (via.length) r.via = via;
+  if (+q.GS >= 40 && +q.GS <= 700) r.gs = Math.round(+q.GS);
+  return r;
 }
 
 // Map time slider: the class (fn: decoded view → 'VFR'…'LIFR') the TAF gives at `when`, the worst of the prevailing period and
@@ -885,4 +895,44 @@ export function explainSigmet(g) {
   if (g.from && g.to) out.push({ label: 'Geçerlilik', text: `${sigHm(g.from)}–${sigHm(g.to)} UTC` });
   if (fir) out.push({ label: 'Bölge', text: fir[1] });
   return out;
+}
+
+// ---------- Rota planı: bacaklar, süre, karar özeti ----------
+// pts: [{id, lat, lon}] in flight order; gs: ground speed in kt (0/undefined = unknown); etd: Date|null.
+// Per leg: distance, true course and (with gs) the time; per point: the clock time when ETD and gs are known.
+export function routePlan(pts, gs = 0, etd = null) {
+  const legs = [];
+  let km = 0, min = 0;
+  const cum = [0];
+  const times = [etd || null];
+  for (let i = 0; i + 1 < pts.length; i++) {
+    const [a, b] = [pts[i], pts[i + 1]];
+    const d = distKm(a, b);
+    const m = gs > 0 ? Math.round((d / 1.852 / gs) * 60) : null;
+    legs.push({ from: a.id, to: b.id, km: d, nm: Math.round(d / 1.852), crs: Math.round(bearingDeg(a, b)) % 360, min: m });
+    km += d; cum.push(km);
+    if (m != null) min += m;
+    times.push(etd && gs > 0 ? new Date(etd.getTime() + min * 60000) : null);
+  }
+  return { legs, km, nm: Math.round(km / 1.852), min: gs > 0 ? min : null, times, cum };
+}
+export const durText = (min) => (min == null ? '' : min < 60 ? `${min} dk` : `${Math.floor(min / 60)} sa ${String(min % 60).padStart(2, '0')} dk`);
+
+// One verdict for the whole route from what the briefing already knows. stops: [{id, role, cat, win, timed, metar}] where
+// `win` is the worst TAF category around the flight time and `cat` the latest METAR. Rule of thumb, not a go/no-go decision.
+export function routeVerdict(stops, chk = null, sigCount = 0) {
+  const reasons = [];
+  let level = 'ok';
+  const up = (l) => { if ((l === 'bad') || (l === 'warn' && level === 'ok')) level = l; };
+  for (const s of stops) {
+    const eff = s.timed ? (s.win || s.cat) : s.cat;
+    const where = `${s.id}${s.timed ? ' (uçuş saatinde)' : ''}`;
+    if (!s.metar && !s.win) { up('warn'); reasons.push({ level: 'warn', text: `${s.id}: güncel veri yok` }); continue; }
+    if (eff && RANK[eff] >= 2) { up('bad'); reasons.push({ level: 'bad', text: `${where}: ${eff} bekleniyor` }); }
+    else if (eff === 'MVFR') { up('warn'); reasons.push({ level: 'warn', text: `${where}: MVFR` }); }
+  }
+  if (sigCount) { up('warn'); reasons.push({ level: 'warn', text: `Rotada ${sigCount} SIGMET` }); }
+  if (chk && chk.level !== 'ok') { up(chk.level); reasons.push({ level: chk.level, text: chk.text }); }
+  if (!reasons.length) reasons.push({ level: 'ok', text: 'Rotadaki meydanlarda belirgin bir kısıt görünmüyor' });
+  return { level, reasons };
 }

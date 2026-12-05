@@ -5,7 +5,7 @@ import { MAP, mx, my, mpath } from './mapkit.js';
 
 const px = (lon) => +mx(lon), py = (lat) => +my(lat);
 
-// pts: [{id, lat, lon, cat, role}] in flight order (dep, dst, alt); en: en-route stations [{id, lat, lon, cat}];
+// pts: [{id, lat, lon, cat, role}] in flight order (dep, via…, dst, then the alternate with role 'alt'); en: en-route stations [{id, lat, lon, cat}];
 // sigs: [{id, hazard, coords:[[lat,lon]...], hit}]
 export function routeMapSvg(pts, en, sigs) {
   const all = [...pts, ...en];
@@ -20,11 +20,11 @@ export function routeMapSvg(pts, en, sigs) {
   const u = w / 900; // one "screen unit" in map units, so labels and dots keep their size
   const line = (a, b, cls) => `<line class="${cls}" x1="${px(a.lon)}" y1="${py(a.lat)}" x2="${px(b.lon)}" y2="${py(b.lat)}"/>`;
   const dot = (p, cls, r) => `<g transform="translate(${px(p.lon)} ${py(p.lat)})"><circle class="rp ${cls}" r="${(r * u).toFixed(2)}"/><text class="rl" y="${(-(r + 5) * u).toFixed(2)}" style="font-size:${(11 * u).toFixed(2)}px">${p.id}</text></g>`;
-  const [dep, dst, alt] = pts;
+  const main = pts.filter((q) => q.role !== 'alt'), alt = pts.find((q) => q.role === 'alt');
   return `<svg id="rmap" viewBox="${vb}" role="img" aria-label="Rota haritası">
     <g class="iller">${ILLER.map(([, d]) => `<path class="il" d="${d}"/>`).join('')}</g>
     ${sigs.map((g) => `<path class="sigarea${g.hit ? ' hit' : ''}" d="${mpath(g.coords.map(([la, lo]) => [lo, la]))}"/>`).join('')}
-    ${dep && dst ? line(dep, dst, 'rleg') : ''}${dst && alt ? line(dst, alt, 'rleg alt') : ''}
+    ${main.slice(1).map((q, i) => line(main[i], q, 'rleg')).join('')}${main.length && alt ? line(main[main.length - 1], alt, 'rleg alt') : ''}
     ${en.map((p) => dot(p, `C-${p.cat || 'NA'} en`, 4)).join('')}
     ${pts.map((p) => dot(p, `C-${p.cat || 'NA'}`, 7)).join('')}
   </svg>`;
