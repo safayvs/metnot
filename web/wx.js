@@ -350,20 +350,25 @@ export function freezingLevel(elevFt, temp) {
 }
 
 const WET = /RA|DZ|SN|SG|PL|FG|BR|GS|GR/;
-// Risk flags worth a glance; rules of thumb, not a substitute for SIGMET/AIRMET.
+// Risk flags worth a glance; rules of thumb, not a substitute for SIGMET/AIRMET. Each carries `why`: the values that triggered it and what it means.
 export function hazards(d) {
   const h = [];
-  const add = (lvl, text) => h.push({ lvl, text });
-  if (d.wx.some((w) => /TS/.test(w)) || d.clouds.some((c) => c.type === 'CB')) add('bad', 'Oraj veya CB bulutu');
-  else if (d.clouds.some((c) => c.type === 'TCU')) add('warn', 'Gelişen konvektif bulut (TCU)');
-  if (d.wx.some((w) => /FZ/.test(w))) add('bad', 'Donan yağış veya sis');
-  else if (d.temp != null && d.temp <= 3 && d.temp >= -15 && (d.wx.some((w) => WET.test(w)) || d.clouds.some((c) => /BKN|OVC/.test(c.cover)))) add('warn', 'Buzlanma riski');
-  if (d.wx.some((w) => /GR|\+/.test(w))) add('bad', 'Kuvvetli yağış veya dolu');
-  if (d.vis != null && d.vis < 1500) add('bad', 'Düşük görüş');
+  const add = (lvl, text, why) => h.push({ lvl, text, why });
+  const wxs = d.wx.join(' ');
+  const cb = d.clouds.filter((c) => c.type === 'CB' || c.type === 'TCU').map((c) => `${c.cover}${c.ft != null ? String(Math.round(c.ft / 100)).padStart(3, '0') : ''}${c.type}`).join(', ');
+  if (d.wx.some((w) => /TS/.test(w)) || d.clouds.some((c) => c.type === 'CB')) add('bad', 'Oraj veya CB bulutu', `Raporda ${[d.wx.some((w) => /TS/.test(w)) ? `oraj (${wxs})` : '', d.clouds.some((c) => c.type === 'CB') ? `kümülonimbus (${cb})` : ''].filter(Boolean).join(' ve ')} var. CB/oraj içinde şiddetli türbülans, buzlanma, dolu, rüzgâr kayması ve yıldırım görülebilir; çevresinden uzak durulur.`);
+  else if (d.clouds.some((c) => c.type === 'TCU')) add('warn', 'Gelişen konvektif bulut (TCU)', `Raporda gelişen konvektif bulut (${cb}) var. Kısa sürede CB'ye dönüp sağanak, türbülans ve rüzgâr kayması üretebilir.`);
+  if (d.wx.some((w) => /FZ/.test(w))) add('bad', 'Donan yağış veya sis', `Raporda donan hadise (${d.wx.filter((w) => /FZ/.test(w)).join(' ')}) var: sıfırın altındaki yüzeylere değince donan aşırı soğumuş damlalar. Uçak yüzeyinde hızlı ve ciddi buzlanma yapar.`);
+  else if (d.temp != null && d.temp <= 3 && d.temp >= -15 && (d.wx.some((w) => WET.test(w)) || d.clouds.some((c) => /BKN|OVC/.test(c.cover)))) {
+    const moist = d.wx.some((w) => WET.test(w)) ? `yağış/nem (${d.wx.filter((w) => WET.test(w)).join(' ')})` : `yoğun bulut (${d.clouds.filter((c) => /BKN|OVC/.test(c.cover)).map((c) => `${c.cover}${c.ft != null ? String(Math.round(c.ft / 100)).padStart(3, '0') : ''}`).join(', ')})`;
+    add('warn', 'Buzlanma riski', `Sıcaklık ${d.temp}°C (+3 ile −15°C arası buzlanma aralığı) ve raporda ${moist} var. Bu sıcaklıkta bulut veya yağıştaki su damlacıkları uçak yüzeyinde buz tutabilir. Kural-ı başparmak: gerçek buzlanma için GAMET/SIGMET (ICE) ve irtifadaki sıcaklığa bakın.`);
+  }
+  if (d.wx.some((w) => /GR|\+/.test(w))) add('bad', 'Kuvvetli yağış veya dolu', `Raporda kuvvetli yağış (+) veya dolu (GR) var: ${d.wx.filter((w) => /GR|\+/.test(w)).join(' ')}. Görüşü hızla düşürür, dolu gövdeye ve camlara hasar verebilir.`);
+  if (d.vis != null && d.vis < 1500) add('bad', 'Düşük görüş', `Görüş ${d.vis} m; 1.500 m'nin altı. Yaklaşma ve kalkış için görüş asgarileri bu seviyede sınırlayıcı olur.`);
   const ceil = ceiling(d);
-  if (ceil != null && ceil < 500) add('bad', 'Çok alçak tavan');
-  if ((d.wind?.gust ?? 0) >= 25 || (d.wind?.spd ?? 0) >= 20) add('warn', 'Kuvvetli rüzgâr veya hamle');
-  if (d.temp != null && d.dewp != null && d.temp - d.dewp <= 2 && !d.wx.some((w) => /FG/.test(w))) add('warn', 'Sis veya pus oluşabilir (sıcaklık ile çiy noktası çok yakın)');
+  if (ceil != null && ceil < 500) add('bad', 'Çok alçak tavan', `Tavan ${ceil} ft; 500 ft'in altı. Birçok yaklaşma için karar yüksekliği/asgari bu seviyenin üstünde kalır.`);
+  if ((d.wind?.gust ?? 0) >= 25 || (d.wind?.spd ?? 0) >= 20) add('warn', 'Kuvvetli rüzgâr veya hamle', `Rüzgâr ${d.wind.spd} kt${d.wind.gust ? `, hamle ${d.wind.gust} kt` : ''}; eşik: ortalama 20 kt veya hamle 25 kt. Yan rüzgâr ve kayma sınırlarını kontrol edin.`);
+  if (d.temp != null && d.dewp != null && d.temp - d.dewp <= 2 && !d.wx.some((w) => /FG/.test(w))) add('warn', 'Sis veya pus oluşabilir (sıcaklık ile çiy noktası çok yakın)', `Sıcaklık ${d.temp}°C, çiy noktası ${d.dewp}°C; fark ${d.temp - d.dewp}°C. Fark 2°C'nin altına inince hava doyma noktasına yakındır; özellikle gece ve sakin rüzgârda sis veya pus oluşabilir.`);
   return h;
 }
 

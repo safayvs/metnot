@@ -309,6 +309,9 @@
     .hz-chip .ic { width: 14px; height: 14px; }
     .hz-chip.bad { color: var(--ifr); background: rgba(255, 90, 103, .1); }
     .hz-chip.warn { color: var(--warn); background: rgba(255, 181, 71, .1); }
+    button.hz-chip { font-family: inherit; cursor: pointer; min-height: 30px; -webkit-tap-highlight-color: transparent; } button.hz-chip[aria-expanded=true] { box-shadow: 0 0 0 2px color-mix(in srgb, currentColor 35%, transparent); }
+    .hz-x { width: 100%; margin: -2px 0 10px; padding: 12px 14px; border-radius: 12px; border: 1px solid; font-size: 13.5px; line-height: 1.5; color: var(--fg); } .hz-x[hidden] { display: none; }
+    .hz-x.bad { border-color: color-mix(in srgb, var(--ifr) 45%, transparent); background: rgba(255, 90, 103, .08); } .hz-x.warn { border-color: color-mix(in srgb, var(--warn) 45%, transparent); background: rgba(255, 181, 71, .08); }
     .hz-chip.ok { color: var(--vfr); background: rgba(52, 199, 123, .08); }
     .summary { margin: 0 0 14px; color: var(--fg2); font-size: 14.5px; line-height: 1.6; }
     .help { display: inline-grid; place-items: center; width: 14px; height: 14px; border-radius: 50%; border: 1px solid var(--fg3); font-size: 9px; color: var(--fg3); cursor: help; vertical-align: 1px; }

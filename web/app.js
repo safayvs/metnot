@@ -514,7 +514,8 @@ function metarBlock(m, d, info, now) {
         html`<button class="tok k-${x.kind}${x.g != null ? ' grp' : ''}" data-action="tok" data-i="${i}" aria-describedby="tokx">${x.t}</button> `)}</div>
       <div id="tokx" class="tok-x" aria-live="polite">${TOK_HINT}</div>
 
-      <div class="hz">${hz.length ? hz.map((h) => html`<span class="hz-chip ${h.lvl}">${ic.warn}${h.text}</span>`) : html`<span class="hz-chip ok">Belirgin risk işareti yok</span>`}</div>
+      <div class="hz">${hz.length ? hz.map((h) => html`<button class="hz-chip ${h.lvl}" data-action="hz" data-why="${h.why}" aria-expanded="false" title="Neden? Dokunun">${ic.warn}${h.text}</button>`) : html`<span class="hz-chip ok">Belirgin risk işareti yok</span>`}</div>
+      <div class="hz-x" id="hzx" role="status" hidden></div>
       <p class="summary">${summaryTR(d)}</p>
 
       <div class="tiles">
@@ -1443,6 +1444,7 @@ document.addEventListener('click', async (e) => {
   } else if (action === 'refresh') route();
   else if (action === 'catwhy') { e.preventDefault(); showWhy(id, el.dataset.m); }
   else if (action === 'why-x') closeWhy();
+  else if (action === 'hz') { const x = $('#hzx'), on = el.getAttribute('aria-expanded') === 'true'; document.querySelectorAll('.hz-chip[aria-expanded]').forEach((c) => c.setAttribute('aria-expanded', 'false')); if (on) x.hidden = true; else { el.setAttribute('aria-expanded', 'true'); x.className = `hz-x ${el.classList.contains('bad') ? 'bad' : 'warn'}`; x.textContent = el.dataset.why; x.hidden = false; } }
   else if (action === 'route-load') { const r = parseRouteKey(el.dataset.r); if (r) { routeTimes = { etd: '', eta: '' }; const h = `#/route/${routeKey(r)}`; if (location.hash === h) renderRoute(routeKey(r)); else location.hash = h; } }
   else if (action === 'route-save' && curRoute) {
     const on = !loadRoutes().find((r) => sameRoute(r, curRoute))?.saved;
