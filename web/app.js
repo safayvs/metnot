@@ -928,8 +928,6 @@ async function renderMap() {
     + [36, 38, 40, 42].map((la) => `<line x1="0" y1="${my(la)}" x2="${MAP.w}" y2="${my(la)}"/><text x="4" y="${+my(la) - 3}">${la}°K</text>`).join('');
   const seg = (action, items, cur) => html`${items.map(([k, l]) => html`<button data-action="${action}" data-k="${k}" aria-pressed="${k === cur}">${l}</button>`)}`;
   view.innerHTML = val(html`
-    <div class="section-head"><h2>Harita</h2><span class="count">${list.length}</span>
-      <div class="seg" role="group" aria-label="Tür">${seg('mapseg', USES, 'all')}</div></div>
     <div class="map-find"><input id="mapq" type="search" list="mapicaos" placeholder="Meydan ara" autocomplete="off" spellcheck="false" aria-label="Haritada meydan ara">
       <datalist id="mapicaos">${list.map((s) => html`<option value="${s.id}">${s.name}</option>`)}</datalist>
       <button class="btn sm" data-action="maploc" type="button">${ic.pin || '◎'} Yakınım</button></div>
