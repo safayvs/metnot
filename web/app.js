@@ -443,12 +443,11 @@ async function renderDetail(id) {
 
     ${!id.startsWith('LT') ? html`<div class="foreign-note">${ic.info}<span>${tt('Yabancı meydan — rapor NOAA AWC’den gelir; saatler UTC (Z).')}</span></div>` : ''}
     <div id="sigslot"></div>
-    <div id="altslot"></div>
     ${!wx ? html`<div class="empty err">${ic.warn}<p>Veri alınamadı.</p></div>`
       : st?.error ? html`<div class="empty err">${ic.warn}<p>Kaynak hatası: ${st.error}</p></div>`
       : !d ? html`<div class="empty">${ic.info}<p>Son 24 saatte METAR yok${info?.mil ? '. Askeri meydanlar yalnız çalışma saatlerinde rapor verir.' : '.'}</p></div>`
       : html`${min > STALE_MIN ? staleBanner(now - t, info?.mil) : ''}${metarBlock(m, d, info, now)}`}
-
+    <div id="altslot"></div>
     ${taf ? tafBlock(taf, tafD) : ''}
     <div id="gametslot"></div>
     ${tafD && d ? compareBlock(tafD, d, now) : ''}
