@@ -180,6 +180,18 @@ function toast(msg, undo, kind = 'ok') {
   box.append(el);
 }
 
+// Loading states are skeletons of the real layout (shimmering blocks), never a "yükleniyor" line or a spinner.
+const skl = (w = 100, h = 12) => html`<i class="sk" style="width:${w}%;height:${h}px"></i>`;
+const skStats = () => html`<dl class="fav-stats">${[0, 1, 2].map(() => html`<div>${skl(60, 9)}${skl(85, 15)}</div>`)}</dl>`;
+const skFav = (id) => html`<div class="fav sk-card" aria-hidden="true"><div class="fav-top"><span class="icao">${id}</span><i class="sk sk-pill"></i></div>${skl(55, 13)}${skStats()}${skl(45, 11)}${skl(72, 11)}</div>`;
+const skRoute = () => html`<div class="route-grid">${[0, 1, 2].map(() => html`<div class="card route-card sk-card" aria-hidden="true">${skl(22, 10)}<div class="fav-top">${skl(30, 18)}<i class="sk sk-pill"></i></div>${skl(55, 13)}${skStats()}${skl(45, 11)}${skl(72, 11)}</div>`)}</div>`;
+const skGamet = () => html`${[0, 1, 2, 3, 4, 5].map(() => html`<div class="gamet sk-row" aria-hidden="true"><div>${skl(35, 14)}${skl(55, 10)}</div>${skl(16, 12)}</div>`)}`;
+const skDetail = (id) => html`<div class="sk-page" aria-hidden="true">
+  <section class="card sk-card"><div class="fav-top"><span class="icao">${id}</span></div>${skl(45, 15)}${skl(70, 11)}</section>
+  <section class="card sk-card">${skl(16, 12)}<div class="sk-toks">${[0, 1, 2, 3, 4, 5, 6, 7].map(() => html`<i class="sk"></i>`)}</div>${skl(100, 44)}${skl(100, 12)}${skl(86, 12)}${skl(64, 12)}
+    <div class="tiles">${[0, 1, 2, 3].map(() => html`<i class="sk sk-tile"></i>`)}</div></section>
+  <section class="card sk-card">${skl(12, 12)}${skl(100, 12)}${skl(92, 12)}${skl(70, 12)}</section></div>`;
+
 function setStatus(text, kind = '') {
   const s = $('#status');
   s.textContent = text;
@@ -262,7 +274,7 @@ async function renderPano() {
     ${searchBox(false)}
     <div class="section-head"><h2>${tt('Favoriler')}</h2><span class="count">${favs.length}</span>
       <button class="btn ghost sm" data-action="refresh">${ic.refresh}${tt('Yenile')}</button></div>
-    <div id="favs" class="fav-grid">${grouped(favs, (id) => html`<div class="fav skeleton"><span class="icao">${id}</span></div>`)}</div>
+    <div id="favs" class="fav-grid">${grouped(favs, skFav)}</div>
     <div id="sigs"></div>
     ${!favs.length ? html`<div class="empty">${ic.star}<p>Henüz favori yok. Arayıp ★ ile ekleyin ya da hızlı başlayın:</p>
       <div class="chips">${['LTAD', 'LTAC', 'LTFM', 'LTBI', 'LTAE'].map((i) => html`<button class="chip" data-action="fav-add" data-id="${i}">${i}</button>`)}</div></div>` : ''}`);
@@ -357,7 +369,7 @@ const gametCard = (list) => html`<section class="card" data-fold="open">
 async function renderGamet() {
   setTitle('GAMET');
   view.innerHTML = val(html`<div class="section-head"><h2>GAMET</h2><button class="btn ghost sm" data-action="refresh">${ic.refresh}${tt('Yenile')}</button></div>
-    <div id="gamets"><div class="loading">${tt('Yükleniyor…')}</div></div>`);
+    <div id="gamets">${skGamet()}</div>`);
   try {
     const { data, offline } = await api('/api/gamet?v=2');
     if (!$('#gamets')) return;
@@ -402,7 +414,7 @@ function favCard(id, st, now) {
 
 async function renderDetail(id) {
   setTitle(id);
-  view.innerHTML = val(html`<div class="detail-top"><a class="btn ghost sm" href="#/">${ic.back}Pano</a></div><div class="loading">${id} yükleniyor…</div>`);
+  view.innerHTML = val(html`<div class="detail-top"><a class="btn ghost sm" href="#/">${ic.back}Pano</a></div>${skDetail(id)}`);
   const [wx, info] = await Promise.all([api(`/api/wx?ids=${id}&hours=24`).catch(() => null), airport(id)]);
   if (location.hash !== `#/ap/${id}`) return; // user navigated away meanwhile
   const now = new Date();
@@ -950,7 +962,7 @@ async function renderMap() {
   mapCtl = createZoom($('#map'), $('#mzr'));
   $('#mapq').addEventListener('change', (e) => { const s = findStation(e.target.value, list); if (s) { focusStation(s.id); e.target.value = ''; e.target.blur(); } else if (e.target.value) toast('Meydan bulunamadı', null, 'warn'); });
   paintMap();
-  setStatus('Meydan verileri yükleniyor…');
+  $('#map').classList.add('ld'); // stations pulse until the observations arrive
   const ids = list.map((s) => s.id);
   const chunks = Array.from({ length: Math.ceil(ids.length / 20) }, (_, i) => ids.slice(i * 20, i * 20 + 20));
   const [res, sigs] = await Promise.all([Promise.all(chunks.map((c) => api(`/api/wx?ids=${c.join(',')}&hours=3`).catch(() => null))), loadSigmets()]);
@@ -974,6 +986,7 @@ async function renderMap() {
   }));
   const sl = $('#maplist');
   if (sl) sl.innerHTML = sigs.length ? val(sigmetCard(sigs, tt('Haritadaki SIGMET'))) : '';
+  $('#map')?.classList.remove('ld');
   const failed = res.filter((r) => !r).length;
   setStatus(failed ? 'Bazı meydanlar alınamadı' : '', failed ? 'warn' : '');
 }
@@ -1132,7 +1145,7 @@ async function renderRoute(arg) {
     history.replaceState(null, '', `#/route/${routeKey(v)}`); // the address is now a shareable link to this briefing
     $('#rchips').innerHTML = val(routeChips());
     const ids = [...new Set(Object.values(v).filter(Boolean))];
-    $('#rout').innerHTML = val(html`<div class="loading">Yükleniyor…</div>`);
+    $('#rout').innerHTML = val(skRoute());
     try {
       const now = new Date();
       const etd = utcTime(f.etd, now), eta = utcTime(f.eta, now, etd);

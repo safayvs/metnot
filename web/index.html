@@ -607,6 +607,16 @@
     .sig-b .seg { margin: 8px 0 6px; } .sig-b[data-view="exp"] .sig-raw, .sig-b[data-view="raw"] .sig-exp { display: none; }
     .sig-exp { margin: 0; display: grid; gap: 6px; font-size: 13.5px; } .sig-exp > div { display: grid; grid-template-columns: 86px 1fr; gap: 8px; } .sig-exp dt { color: var(--fg3); font-size: 12px; padding-top: 1px; } .sig-exp dd { margin: 0; line-height: 1.45; }
     pre.sig-raw { font-size: 12.5px; margin: 0; white-space: pre-wrap; overflow-x: auto; }
+    /* skeleton loading: shimmering blocks in the shape of the real cards */
+    .sk { display: block; border-radius: 8px; background: linear-gradient(90deg, var(--card2) 30%, color-mix(in srgb, var(--line2) 60%, var(--card2)) 50%, var(--card2) 70%); background-size: 250% 100%; animation: sk-shimmer 1.5s ease-in-out infinite; }
+    @keyframes sk-shimmer { from { background-position: 125% 0; } to { background-position: -125% 0; } }
+    .sk-pill { width: 46px; height: 24px; border-radius: 999px; margin-left: auto; }
+    .sk-card { pointer-events: none; } .sk-card.card { display: flex; flex-direction: column; gap: 10px; }
+    .sk-card .fav-stats > div { display: grid; gap: 6px; }
+    .sk-page { display: grid; gap: 12px; } .sk-toks { display: flex; flex-wrap: wrap; gap: 6px; } .sk-toks .sk { width: 54px; height: 22px; } .sk-tile { height: 78px; border-radius: 14px; }
+    .sk-row { display: flex; align-items: center; justify-content: space-between; gap: 14px; padding: 16px 14px; margin-bottom: 8px; } .sk-row > div { flex: 1; display: grid; gap: 8px; }
+    #map.ld .st { animation: sk-pulse 1.3s ease-in-out infinite; } @keyframes sk-pulse { 50% { opacity: .35; } }
+    @media (prefers-reduced-motion: reduce) { .sk, #map.ld .st { animation: none; } }
     .route-grid { grid-template-columns: repeat(auto-fill, minmax(min(100%, 290px), 1fr)); align-items: stretch; }
     .route-card { gap: 6px; min-height: 176px; padding: 14px 14px 12px; }
     .route-card .fav-foot { margin-top: auto; }
