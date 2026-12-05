@@ -514,7 +514,7 @@ function metarBlock(m, d, info, now) {
         html`<button class="tok k-${x.kind}${x.g != null ? ' grp' : ''}" data-action="tok" data-i="${i}" aria-describedby="tokx">${x.t}</button> `)}</div>
       <div id="tokx" class="tok-x" aria-live="polite">${TOK_HINT}</div>
 
-      <div class="hz">${hz.length ? hz.map((h) => html`<button class="hz-chip ${h.lvl}" data-action="hz" data-why="${h.why}" aria-expanded="false" title="Neden? Dokunun">${ic.warn}${h.text}</button>`) : html`<span class="hz-chip ok">Belirgin risk işareti yok</span>`}</div>
+      <div class="hz">${hz.length ? hz.map((h) => html`<button class="hz-chip ${h.lvl}" data-action="hz" data-why="${h.why}" aria-expanded="false" title="Neden? Dokunun">${ic.warn}${h.short}</button>`) : html`<span class="hz-chip ok">Belirgin risk işareti yok</span>`}</div>
       <div class="hz-x" id="hzx" role="status" hidden></div>
       <p class="summary">${summaryTR(d)}</p>
 

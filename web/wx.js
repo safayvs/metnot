@@ -350,10 +350,12 @@ export function freezingLevel(elevFt, temp) {
 }
 
 const WET = /RA|DZ|SN|SG|PL|FG|BR|GS|GR/;
+// Chip labels stay on one line; the full wording is the first thing the reason card says.
+const HZ_SHORT = { 'Oraj veya CB bulutu': 'Oraj / CB', 'Gelişen konvektif bulut (TCU)': 'TCU bulutu', 'Donan yağış veya sis': 'Donan yağış', 'Kuvvetli yağış veya dolu': 'Kuvvetli yağış', 'Kuvvetli rüzgâr veya hamle': 'Kuvvetli rüzgâr', 'Sis veya pus oluşabilir (sıcaklık ile çiy noktası çok yakın)': 'Sis / pus riski' };
 // Risk flags worth a glance; rules of thumb, not a substitute for SIGMET/AIRMET. Each carries `why`: the values that triggered it and what it means.
 export function hazards(d) {
   const h = [];
-  const add = (lvl, text, why) => h.push({ lvl, text, why });
+  const add = (lvl, text, why) => h.push({ lvl, text, why, short: HZ_SHORT[text] || text });
   const wxs = d.wx.join(' ');
   const cb = d.clouds.filter((c) => c.type === 'CB' || c.type === 'TCU').map((c) => `${c.cover}${c.ft != null ? String(Math.round(c.ft / 100)).padStart(3, '0') : ''}${c.type}`).join(', ');
   if (d.wx.some((w) => /TS/.test(w)) || d.clouds.some((c) => c.type === 'CB')) add('bad', 'Oraj veya CB bulutu', `Raporda ${[d.wx.some((w) => /TS/.test(w)) ? `oraj (${wxs})` : '', d.clouds.some((c) => c.type === 'CB') ? `kümülonimbus (${cb})` : ''].filter(Boolean).join(' ve ')} var. CB/oraj içinde şiddetli türbülans, buzlanma, dolu, rüzgâr kayması ve yıldırım görülebilir; çevresinden uzak durulur.`);
@@ -368,7 +370,7 @@ export function hazards(d) {
   const ceil = ceiling(d);
   if (ceil != null && ceil < 500) add('bad', 'Çok alçak tavan', `Tavan ${ceil} ft; 500 ft'in altı. Birçok yaklaşma için karar yüksekliği/asgari bu seviyenin üstünde kalır.`);
   if ((d.wind?.gust ?? 0) >= 25 || (d.wind?.spd ?? 0) >= 20) add('warn', 'Kuvvetli rüzgâr veya hamle', `Rüzgâr ${d.wind.spd} kt${d.wind.gust ? `, hamle ${d.wind.gust} kt` : ''}; eşik: ortalama 20 kt veya hamle 25 kt. Yan rüzgâr ve kayma sınırlarını kontrol edin.`);
-  if (d.temp != null && d.dewp != null && d.temp - d.dewp <= 2 && !d.wx.some((w) => /FG/.test(w))) add('warn', 'Sis veya pus oluşabilir (sıcaklık ile çiy noktası çok yakın)', `Sıcaklık ${d.temp}°C, çiy noktası ${d.dewp}°C; fark ${d.temp - d.dewp}°C. Fark 2°C'nin altına inince hava doyma noktasına yakındır; özellikle gece ve sakin rüzgârda sis veya pus oluşabilir.`);
+  if (d.temp != null && d.dewp != null && d.temp - d.dewp <= 2 && !d.wx.some((w) => /FG/.test(w))) add('warn', 'Sis veya pus oluşabilir (sıcaklık ile çiy noktası çok yakın)', `Sis veya pus oluşabilir: sıcaklık ${d.temp}°C, çiy noktası ${d.dewp}°C; fark ${d.temp - d.dewp}°C. Fark 2°C'nin altına inince hava doyma noktasına yakındır; özellikle gece ve sakin rüzgârda sis veya pus oluşabilir.`);
   return h;
 }
 
