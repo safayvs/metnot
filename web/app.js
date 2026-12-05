@@ -1327,6 +1327,8 @@ function showWhy(id, m) {
   whyEl.innerHTML = val(html`<div class="why" role="dialog" aria-modal="true"><div class="why-h"><span class="cat ${w.cat}">${w.cat}</span><b>${id}</b><button class="icon-btn" data-action="why-x" aria-label="${tt('Kapat')}">✕</button></div>
     <ul>${w.why.map((x) => html`<li>${x}</li>`)}</ul><p class="muted small">${w.rule}</p><ul class="why-n small muted">${w.note.map((n) => html`<li>${n}</li>`)}</ul><code class="why-m">${m}</code></div>`);
   document.body.append(whyEl);
+  // freeze the page behind: swallow wheel/touch scrolling that starts outside the card (the scrollbar stays, so the width never jumps)
+  for (const ev of ['wheel', 'touchmove']) whyEl.addEventListener(ev, (e) => { if (!e.target.closest('.why')) e.preventDefault(); }, { passive: false });
 }
 document.addEventListener('click', (e) => { if (whyEl && (e.target === whyEl || !whyEl.contains(e.target)) && !e.target.closest('[data-action="catwhy"]')) closeWhy(); }, true);
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeWhy(); else if (e.key === 'Enter' && e.target.matches?.('[data-action="catwhy"]')) showWhy(e.target.dataset.id, e.target.dataset.m); });
