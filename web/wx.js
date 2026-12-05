@@ -361,7 +361,7 @@ export function hazards(d) {
   if (d.wx.some((w) => /FZ/.test(w))) add('bad', 'Donan yağış veya sis', `Raporda donan hadise (${d.wx.filter((w) => /FZ/.test(w)).join(' ')}) var: sıfırın altındaki yüzeylere değince donan aşırı soğumuş damlalar. Uçak yüzeyinde hızlı ve ciddi buzlanma yapar.`);
   else if (d.temp != null && d.temp <= 3 && d.temp >= -15 && (d.wx.some((w) => WET.test(w)) || d.clouds.some((c) => /BKN|OVC/.test(c.cover)))) {
     const moist = d.wx.some((w) => WET.test(w)) ? `yağış/nem (${d.wx.filter((w) => WET.test(w)).join(' ')})` : `yoğun bulut (${d.clouds.filter((c) => /BKN|OVC/.test(c.cover)).map((c) => `${c.cover}${c.ft != null ? String(Math.round(c.ft / 100)).padStart(3, '0') : ''}`).join(', ')})`;
-    add('warn', 'Buzlanma riski', `Sıcaklık ${d.temp}°C (+3 ile −15°C arası buzlanma aralığı) ve raporda ${moist} var. Bu sıcaklıkta bulut veya yağıştaki su damlacıkları uçak yüzeyinde buz tutabilir. Kural-ı başparmak: gerçek buzlanma için GAMET/SIGMET (ICE) ve irtifadaki sıcaklığa bakın.`);
+    add('warn', 'Buzlanma riski', `Sıcaklık ${d.temp}°C (+3 ile −15°C arası buzlanma aralığı) ve raporda ${moist} var. Bu sıcaklıkta bulut veya yağıştaki su damlacıkları uçak yüzeyinde buz tutabilir. Bu yalnızca yüzey rapora dayalı kaba bir tahmindir; gerçek buzlanma için GAMET/SIGMET (ICE) ve irtifadaki sıcaklığa bakın.`);
   }
   if (d.wx.some((w) => /GR|\+/.test(w))) add('bad', 'Kuvvetli yağış veya dolu', `Raporda kuvvetli yağış (+) veya dolu (GR) var: ${d.wx.filter((w) => /GR|\+/.test(w)).join(' ')}. Görüşü hızla düşürür, dolu gövdeye ve camlara hasar verebilir.`);
   if (d.vis != null && d.vis < 1500) add('bad', 'Düşük görüş', `Görüş ${d.vis} m; 1.500 m'nin altı. Yaklaşma ve kalkış için görüş asgarileri bu seviyede sınırlayıcı olur.`);
