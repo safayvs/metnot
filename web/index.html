@@ -95,7 +95,7 @@
     .ios-r .lbl { flex: 1; min-width: 0; } .ios-r .lbl small { display: block; margin-top: 2px; font-size: 12.5px; color: var(--fg3); }
     .ios-r .val { color: var(--fg3); }
     .ios-f { margin: 8px 16px 0; font-size: 12.5px; line-height: 1.4; color: var(--fg3); }
-    .ios-r input[type=number] { width: 96px; text-align: right; background: transparent; border: 0; color: var(--acc); font: 500 16px var(--sans); }
+    .ios-r input[type=number], .ios-r input[type=time] { width: 96px; text-align: right; background: transparent; border: 0; color: var(--acc); font: 500 16px var(--sans); }
     .ios-r input[type=number]:focus { outline: none; }
     .ios-r input[type=number]::placeholder { color: var(--fg3); }
     button.ios-r { width: 100%; background: none; border: 0; text-align: left; cursor: pointer; font-family: var(--sans); }
@@ -554,7 +554,7 @@
       background-repeat: no-repeat; background-position: right 14px center; background-size: 14px;
       background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%238a9bb8' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E"); }
     .grp-sel { min-height: 34px; width: auto; padding: 0 28px 0 12px; border-radius: 999px; font-size: 12.5px !important; background-position: right 10px center; background-size: 12px; }
-    .ios-r input[type=number] { min-height: 0; width: 96px; padding: 0; border: 0; background: transparent; box-shadow: none; text-align: right; border-radius: 0; }
+    .ios-r input[type=number], .ios-r input[type=time] { min-height: 0; width: 96px; padding: 0; border: 0; background: transparent; box-shadow: none; text-align: right; border-radius: 0; }
     .ios-r input[type=number]:focus { box-shadow: none; }
     .map-find input { flex: 1; width: auto; } .filters input { width: auto; }
 

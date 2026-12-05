@@ -1,6 +1,6 @@
 // Web Push for new METAR/SPECI. Pushes carry no payload (so no message encryption is needed): the
 // service worker asks /api/push/pending for the text. Subscriptions and the VAPID key live in KV.
-import { decodeMetar, categoryOf, latest, alertState, alertMsgs, NOTIF_DEFAULT } from '../web/wx.js';
+import { decodeMetar, categoryOf, latest, alertState, alertMsgs, NOTIF_DEFAULT, inQuiet } from '../web/wx.js';
 import { fromRasat, fromAwc } from './sources.js';
 
 const b64u = (buf) => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
@@ -30,7 +30,14 @@ export async function vapidAuth(endpoint, keys, site, now = Date.now()) {
 const subKey = async (endpoint) => `s:${b64u(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(endpoint))).slice(0, 32)}`;
 const sanitizeTypes = (t) => Object.fromEntries(Object.keys(NOTIF_DEFAULT).map((k) => [k, t?.[k] !== false]));
 const sanitizeTh = (t) => Object.fromEntries(['wind', 'vis', 'ceil'].map((k) => [k, Math.min(Math.max(+t?.[k] || 0, 0), 99999)]));
-const cleanIds = (ids) => [...new Set((ids || []).map((i) => String(i).toUpperCase()).filter((i) => /^[A-Z0-9]{4}$/.test(i)))].slice(0, MAX_IDS);
+const sanitizeQuiet = (q) => {
+  const ok = (s) => /^([01]\d|2[0-3]):[0-5]\d$/.test(s);
+  if (!ok(q?.from) || !ok(q?.to)) return null;
+  let tz = 'UTC';
+  try { new Intl.DateTimeFormat('en', { timeZone: q.tz }); tz = q.tz; } catch {}
+  return { from: q.from, to: q.to, tz };
+};
+const cleanIds =(ids) => [...new Set((ids || []).map((i) => String(i).toUpperCase()).filter((i) => /^[A-Z0-9]{4}$/.test(i)))].slice(0, MAX_IDS);
 
 // What changed for one subscriber: a station seen for the first time only sets the baseline.
 // Each notification type is optional (sub.types); thresholds (sub.th) are the user's own.
@@ -108,8 +115,9 @@ export async function runPush(env) {
   const data = await fetchAll(ids);
   await prewarm(subs, data, now);
   for (const [name, s] of subs) {
-    const { last, items } = diffSub(s, data, now);
+    const { last, items: all } = diffSub(s, data, now);
     if (JSON.stringify(last) === JSON.stringify(s.last)) continue;
+    const items = inQuiet(s.quiet, now) ? [] : all; // quiet hours: the baseline still moves, nothing is sent
     s.last = last;
     s.pending = [...(s.pending || []), ...items].slice(-MAX_PENDING);
     if (items.length) {
@@ -156,7 +164,7 @@ export async function pushRoute(req, env, url) {
     const old = await env.SUBS.get(name, 'json');
     const ids = cleanIds(body.ids);
     const last = Object.fromEntries(Object.entries(old?.last || {}).filter(([k]) => ids.includes(k)));
-    await env.SUBS.put(name, JSON.stringify({ sub: { endpoint, keys }, ids, last, pending: old?.pending || [], site: url.origin, types: sanitizeTypes(body.types), th: sanitizeTh(body.th) }), { expirationTtl: TTL });
+    await env.SUBS.put(name, JSON.stringify({ sub: { endpoint, keys }, ids, last, pending: old?.pending || [], site: url.origin, types: sanitizeTypes(body.types), th: sanitizeTh(body.th), quiet: sanitizeQuiet(body.quiet) }), { expirationTtl: TTL });
     return json({ ok: true, ids: ids.length });
   }
   return json({ error: 'Not found' }, 404);

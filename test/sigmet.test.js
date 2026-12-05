@@ -58,6 +58,18 @@ test('routeVerdict: worst stop and SIGMET decide the level', () => {
   assert.equal(routeVerdict([{ id: 'A', cat: 'VFR', metar: true }], { level: 'bad', text: 'x' }).level, 'bad');
 });
 
+import { inQuiet } from '../web/wx.js';
+test('inQuiet: crosses midnight, timezone, equal bounds, off', () => {
+  const q = { from: '23:00', to: '07:00', tz: 'Europe/Istanbul' }; // UTC+3
+  assert.equal(inQuiet(q, new Date(Date.UTC(2026, 0, 1, 21, 0))), true);  // 00:00 local
+  assert.equal(inQuiet(q, new Date(Date.UTC(2026, 0, 1, 3, 59))), true);  // 06:59 local
+  assert.equal(inQuiet(q, new Date(Date.UTC(2026, 0, 1, 4, 0))), false);  // 07:00 local
+  assert.equal(inQuiet(q, new Date(Date.UTC(2026, 0, 1, 12, 0))), false);
+  assert.equal(inQuiet({ from: '13:00', to: '14:00', tz: 'UTC' }, new Date(Date.UTC(2026, 0, 1, 13, 30))), true);
+  assert.equal(inQuiet({ from: '08:00', to: '08:00', tz: 'UTC' }, new Date()), false);
+  assert.equal(inQuiet(null), false);
+});
+
 test('routeKey / parseRouteKey with via and ground speed', () => {
   const r = { dep: 'LTAC', dst: 'LTFM', alt: 'LTBA', via: ['LTAF', 'LTBF'], gs: 120 };
   assert.equal(routeKey(r), 'LTAC-LTFM-LTBA?via=LTAF.LTBF&gs=120');

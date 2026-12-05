@@ -576,6 +576,20 @@ export function breaches(d, th = {}) {
 
 // Notification types the user can switch on or off (shared by the app and the push worker).
 export const NOTIF_DEFAULT = { newObs: true, cat: true, ts: true, gust: true, th: true };
+
+// Quiet hours: q = { from: 'HH:MM', to: 'HH:MM', tz }; the window may cross midnight. Falsy q = never quiet.
+export function inQuiet(q, now = new Date()) {
+  if (!q?.from || !q?.to) return false;
+  const mins = (s) => { const [h, m] = String(s).split(':'); return (+h || 0) * 60 + (+m || 0); };
+  let cur;
+  try {
+    const p = new Intl.DateTimeFormat('en-GB', { timeZone: q.tz || 'UTC', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(now);
+    cur = mins(p);
+  } catch { cur = now.getUTCHours() * 60 + now.getUTCMinutes(); }
+  const a = mins(q.from), b = mins(q.to);
+  if (a === b) return false;
+  return a < b ? cur >= a && cur < b : cur >= a || cur < b;
+}
 const CATRANK = { VFR: 0, MVFR: 1, IFR: 2, LIFR: 3 };
 export function alertState(d, th = {}) {
   return {

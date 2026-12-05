@@ -2,7 +2,7 @@ import {
   obsDate, latest, sortByTime, decodeMetar, decodeTaf, categoryOf, ceiling, humidity,
   windComponents, runwayEnds, sunTimes, wxText, windText, visText, COVER_TR, cloudTypeText, TREND_TR,
   explainTokens, summaryTR, hazards, lowestBase, octas, tafAt, compareTaf, inPoly, units, spdText, altText, pressText,
-  CLS, LAYER_FN, breaches as breachesOf, nearest, dirTR, alertState, alertMsgs, NOTIF_DEFAULT, explainGamet, categoryWhy, inReportWindow,
+  CLS, LAYER_FN, breaches as breachesOf, nearest, dirTR, alertState, alertMsgs, NOTIF_DEFAULT, inQuiet, explainGamet, categoryWhy, inReportWindow,
   tafClassAt, explainSigmet, routePlan, routeVerdict, durText, alongRoute, routeCrosses, tafWorst, altCheck, utcTime, routeKey, parseRouteKey,
 } from './wx.js';
 import { routeMapSvg } from './routemap.js';
@@ -794,6 +794,10 @@ function renderInfo() {
       ${group(tt('Bildirimler'),
         row(tt('Favori meydanlar için bildirim'), tgl('alerts', settings.alerts), settings.alerts ? (settings.push ? tt('Uygulama kapalıyken de gelir.') : tt('Bu cihazda yalnızca uygulama açıkken uyarı gelir.')) : tt('Açınca bildirim izni istenir.')))}
       ${settings.alerts && settings.push ? group('', html`<button class="ios-r link" data-action="push-test">${tt('Test bildirimi gönder')}</button>`) : ''}
+      ${settings.alerts ? group(tt('Rahatsız etmeyin'), [
+        row(tt('Sessiz saatler'), tgl('quiet', settings.quiet?.on)),
+        ...(settings.quiet?.on ? [['from', 'Başlangıç'], ['to', 'Bitiş']].map(([k, l]) => row(tt(l), html`<input type="time" data-q="${k}" value="${settings.quiet[k]}" aria-label="${tt(l)}">`)) : []),
+      ], tt('Bu saatler arasında bildirim gönderilmez.')) : ''}
       ${settings.alerts ? group(tt('Bildirim türleri'), NOTIF_TYPES.map(([k, l, d]) => row(tt(l), tgl('ntype', types[k], `data-k="${k}"`), tt(d)))) : ''}
       ${group(tt('Görünüm'), row(tt('Tema'), seg('theme', settings.theme, [['auto', tt('Sistem')], ['dark', tt('Koyu')], ['light', tt('Açık')]], 'data-pref="theme"')))}
       ${group(tt('Birimler'), [
@@ -1327,7 +1331,7 @@ async function alertTick() {
     if (o) msgs.push(...alertMsgs(o, d, settings.th, { ...NOTIF_DEFAULT, ...settings.notif }).map((x) => `${id}: ${x}`)); // first sighting only sets the baseline
   }
   store.set(ALERT, next);
-  if (!msgs.length) return;
+  if (!msgs.length || (settings.quiet?.on && inQuiet(settings.quiet))) return;
   toast(msgs.join(' · '), null, 'warn');
   if (!settings.push && 'Notification' in window && Notification.permission === 'granted') { // with server push on, the system notification comes from there
     const reg = await navigator.serviceWorker?.getRegistration();
@@ -1353,7 +1357,7 @@ async function pushSync(enable) {
     const raw = atob(key.replace(/-/g, '+').replace(/_/g, '/'));
     sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: Uint8Array.from(raw, (c) => c.charCodeAt(0)) });
   }
-  await postJson('/api/push/sub', { subscription: sub.toJSON(), ids: watchIds(), types: { ...NOTIF_DEFAULT, ...settings.notif }, th: settings.th });
+  await postJson('/api/push/sub', { subscription: sub.toJSON(), ids: watchIds(), types: { ...NOTIF_DEFAULT, ...settings.notif }, th: settings.th, quiet: settings.quiet?.on ? { ...settings.quiet, tz: Intl.DateTimeFormat().resolvedOptions().timeZone } : null });
 }
 if (settings.push) pushSync(true).catch(() => {}); // renews the subscription and syncs favourites
 
@@ -1543,6 +1547,14 @@ document.addEventListener('change', async (e) => {
   } else if (t.dataset.lang) {
     chooseLang(t.value);
     renderInfo();
+  } else if (t.dataset.action === 'quiet') {
+    settings.quiet = { from: '23:00', to: '07:00', ...settings.quiet, on: t.checked };
+    saveSettings(); syncPush(); renderInfo();
+  } else if (t.dataset.q) {
+    if (!t.value) return;
+    settings.quiet = { ...settings.quiet, [t.dataset.q]: t.value };
+    saveSettings(); syncPush();
+    toast(tt('Ayar kaydedildi'));
   } else if (t.dataset.action === 'ntype') {
     settings.notif = { ...settings.notif, [t.dataset.k]: t.checked };
     saveSettings();
