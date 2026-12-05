@@ -603,6 +603,10 @@
     .fav-foot { padding-top: 2px; }
     /* chips are flex rows: the space between code and name was swallowed, so space them with gap */
     .chip { gap: 8px; max-width: 100%; } .chip b, .chip .lg { margin-right: 0; } .chip .muted { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    /* SIGMET: explained / raw toggle */
+    .sig-b .seg { margin: 8px 0 6px; } .sig-b[data-view="exp"] .sig-raw, .sig-b[data-view="raw"] .sig-exp { display: none; }
+    .sig-exp { margin: 0; display: grid; gap: 6px; font-size: 13.5px; } .sig-exp > div { display: grid; grid-template-columns: 86px 1fr; gap: 8px; } .sig-exp dt { color: var(--fg3); font-size: 12px; padding-top: 1px; } .sig-exp dd { margin: 0; line-height: 1.45; }
+    pre.sig-raw { font-size: 12.5px; margin: 0; white-space: pre-wrap; overflow-x: auto; }
     .route-grid { grid-template-columns: repeat(auto-fill, minmax(min(100%, 290px), 1fr)); align-items: stretch; }
     .route-card { gap: 6px; min-height: 176px; padding: 14px 14px 12px; }
     .route-card .fav-foot { margin-top: auto; }

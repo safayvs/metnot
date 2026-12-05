@@ -3,7 +3,7 @@ import {
   windComponents, runwayEnds, sunTimes, wxText, windText, visText, COVER_TR, cloudTypeText, TREND_TR,
   explainTokens, summaryTR, hazards, lowestBase, octas, tafAt, compareTaf, inPoly, units, spdText, altText, pressText,
   CLS, LAYER_FN, breaches as breachesOf, nearest, dirTR, alertState, alertMsgs, NOTIF_DEFAULT, explainGamet, categoryWhy, inReportWindow,
-  tafClassAt, alongRoute, routeCrosses, tafWorst, altCheck, utcTime, routeKey, parseRouteKey,
+  tafClassAt, explainSigmet, alongRoute, routeCrosses, tafWorst, altCheck, utcTime, routeKey, parseRouteKey,
 } from './wx.js';
 import { routeMapSvg } from './routemap.js';
 import { t as tt, getLang, setLang, translateStatic } from './i18n.js';
@@ -823,7 +823,8 @@ const sigmetItem = (g) => html`<li class="sig" id="sig-${g.id}">
     <b>${QUAL_TR[g.qualifier] || g.qualifier || ''}</b>
     <span class="muted small">${g.base != null || g.top != null ? `${flText(g.base ?? 0)} – ${flText(g.top)}` : ''}</span></div>
   <div class="small muted">${g.fir} FIR · ${hhmmTR(new Date(g.to * 1000))} TR’ye kadar${g.spd && g.spd !== '0' && DIR8[g.dir] ? ` · ${DIR8[g.dir]} yönüne ${g.spd} kt hızla ilerliyor` : ''}${g.chng === 'INTSF' ? ' · şiddetleniyor' : g.chng === 'WKN' ? ' · zayıflıyor' : ''}</div>
-  <details><summary class="small">Ham metin</summary><pre class="raw">${g.raw}</pre></details></li>`;
+  <div class="sig-b" data-view="exp"><div class="seg" role="tablist"><button class="on" data-action="gview" data-v="exp">${tt('Açıklama')}</button><button data-action="gview" data-v="raw">${tt('Ham metin')}</button></div>
+    <dl class="sig-exp">${explainSigmet(g).map((x) => html`<div><dt>${x.label}</dt><dd>${x.text}</dd></div>`)}</dl><pre class="raw sig-raw">${g.raw}</pre></div></li>`;
 
 function sigmetCard(list, title) {
   return html`<section class="card warn-card"><div class="card-head"><h2>${ic.warn} ${title}</h2><span class="count">${list.length}</span></div>
@@ -974,7 +975,7 @@ async function renderMap() {
   const sl = $('#maplist');
   if (sl) sl.innerHTML = sigs.length ? val(sigmetCard(sigs, tt('Haritadaki SIGMET'))) : '';
   const failed = res.filter((r) => !r).length;
-  setStatus(failed ? 'Bazı meydanlar alınamadı' : (sigs.length ? `${sigs.length} SIGMET (kesikli alan)` : ''), failed ? 'warn' : '');
+  setStatus(failed ? 'Bazı meydanlar alınamadı' : '', failed ? 'warn' : '');
 }
 
 // "ltac", "Esenboğa" … → station (exact ICAO first, then name contains).
@@ -1434,7 +1435,7 @@ document.addEventListener('click', async (e) => {
     rememberRoute(curRoute, { watch: on, ...(on ? { saved: true } : {}) });
     $('.route-btns').innerHTML = val(routeBtns()); $('#rchips').innerHTML = val(routeChips()); syncPush();
     toast(on ? (settings.alerts || settings.push ? 'Rotadaki meydanlar için bildirim açıldı' : 'Rota kaydedildi; bildirim için Ayarlar’dan uyarıları açın') : 'Rota bildirimi kapatıldı', null, on && !settings.alerts && !settings.push ? 'warn' : undefined);
-  } else if (action === 'gview') { const b = el.closest('.gamet-b'); b.dataset.view = el.dataset.v; b.querySelectorAll('.seg button').forEach((x) => x.classList.toggle('on', x === el)); }
+  } else if (action === 'gview') { const b = el.closest('.gamet-b, .sig-b'); b.dataset.view = el.dataset.v; b.querySelectorAll('.seg button').forEach((x) => x.classList.toggle('on', x === el)); }
   else if (action === 'copy') {
     try { await navigator.clipboard.writeText(el.dataset.text); toast('Panoya kopyalandı'); } catch { toast('Kopyalanamadı', null, 'warn'); }
   } else if (action === 'clear-favs') {

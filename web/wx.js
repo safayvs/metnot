@@ -833,3 +833,56 @@ export function tafClassAt(taf, when, fn) {
   const at = tafAt(taf, when);
   return at ? [at.prevailing, ...at.temporary].map((p) => fn(p.d)).filter(Boolean).reduce((a, c) => (!a || CLS.indexOf(c) > CLS.indexOf(a) ? c : a), null) : null;
 }
+
+// ---------- SIGMET explainer ----------
+// Turns one SIGMET (structured fields + raw text from AWC) into short Turkish lines: [{label, text}].
+const SIG_HAZ = { TS: 'oraj', TURB: 'türbülans', ICE: 'buzlanma', VA: 'volkanik kül', MTW: 'dağ dalgası', TC: 'tropik siklon', DS: 'toz fırtınası', SS: 'kum fırtınası', RDOACT: 'radyoaktif bulut', FZRA: 'donan yağmur', GR: 'dolu' };
+const SIG_QUAL = { SEV: 'şiddetli', EMBD: 'bulutların içine gömülü', OBSC: 'görünmeyen (bulutla örtülü)', FRQ: 'sık', HVY: 'yoğun', ISOL: 'tek tük', OCNL: 'ara sıra', SQL: 'sağanak hattı' };
+const SIG_SIDE = { N: 'kuzeyinde', NE: 'kuzeydoğusunda', E: 'doğusunda', SE: 'güneydoğusunda', S: 'güneyinde', SW: 'güneybatısında', W: 'batısında', NW: 'kuzeybatısında' };
+const SIG_MOV = { N: 'kuzeye', NE: 'kuzeydoğuya', E: 'doğuya', SE: 'güneydoğuya', S: 'güneye', SW: 'güneybatıya', W: 'batıya', NW: 'kuzeybatıya' };
+const sigPt = (s) => s.replace(/([NS])(\d{2})(\d{2})? ([EW])(\d{3})(\d{2})?/g, (_, a, la, lm, b, lo, lom) => `${la}°${lm ? `${lm}′` : ''}${a === 'N' ? 'K' : 'G'} ${lo}°${lom ? `${lom}′` : ''}${b === 'E' ? 'D' : 'B'}`);
+const sigFl = (ft) => (ft == null ? null : ft >= 18000 ? `FL${String(Math.round(ft / 100)).padStart(3, '0')}` : `${ft.toLocaleString('tr-TR')} ft`);
+const sigHm = (t) => { const d = new Date(t * 1000); return `${String(d.getUTCHours()).padStart(2, '0')}:${String(d.getUTCMinutes()).padStart(2, '0')}`; };
+
+function sigArea(a) {
+  a = a.trim();
+  if (!a) return '';
+  if (/ENTIRE FIR|ENTIRE UIR/.test(a)) return 'FIR’in tamamı';
+  let m = a.match(/^(N|NE|E|SE|S|SW|W|NW) OF LINE (.+)$/);
+  if (m) return `${sigPt(m[2]).replace(/ - /g, ' → ')} hattının ${SIG_SIDE[m[1]]}`;
+  m = a.match(/^(N|S|E|W) OF ([NSEW]\d+)$/);
+  if (m) return `${gCoord(m[2]).replace(' enlemi', ' enleminin').replace(' boylamı', ' boylamının')} ${SIG_SIDE[m[1]]}`;
+  m = a.match(/^WI (.+)$/);
+  if (m) {
+    const pts = [...m[1].matchAll(/([NS])(\d{2})(\d{2})? ([EW])(\d{3})(\d{2})?/g)];
+    if (pts.length > 4) {
+      const la = pts.map((p) => (+p[2] + (+p[3] || 0) / 60) * (p[1] === 'S' ? -1 : 1)), lo = pts.map((p) => (+p[5] + (+p[6] || 0) / 60) * (p[4] === 'W' ? -1 : 1));
+      const f = (x) => `${Math.abs(Math.round(x * 10) / 10)}°`;
+      return `${pts.length} köşeli bir alanın içinde (haritada çizili); yaklaşık ${f(Math.min(...la))}–${f(Math.max(...la))} ${la[0] < 0 ? 'G' : 'K'} enlemleri, ${f(Math.min(...lo))}–${f(Math.max(...lo))} ${lo[0] < 0 ? 'B' : 'D'} boylamları`;
+    }
+    return `${sigPt(m[1]).replace(/ - /g, ' → ')} noktalarıyla çevrili alanın içinde`;
+  }
+  return gPhrase(sigPt(a)).replace(/\s+/g, ' ').trim();
+}
+
+export function explainSigmet(g) {
+  const out = [];
+  const body = String(g.raw || '').replace(/\s+/g, ' ').replace(/^.*?VALID \d{6}\/\d{6} [A-Z]{4}- ?/, '').replace(/=$/, '').trim();
+  const fir = body.match(/^[A-Z]{4} (.*?FIR(?:\/UIR)?)\b/);
+  const oc = body.match(/\b(OBS|FCST)(?: AT (\d{2})(\d{2})Z)?\b/);
+  const hz = SIG_HAZ[g.hazard] || g.hazard || 'hava olayı';
+  const q = g.qualifier ? `${SIG_QUAL[g.qualifier] || g.qualifier} ` : '';
+  out.push({ label: 'Olay', text: `${gCap(`${q}${hz}`)}${oc ? (oc[1] === 'OBS' ? ' gözlendi' : ' tahmin ediliyor') : ''}${oc?.[2] ? ` (${oc[2]}:${oc[3]} UTC itibarıyla)` : ''}` });
+  const after = oc ? body.slice(oc.index + oc[0].length).trim() : '';
+  const area = sigArea(after.split(/\s(?:TOP|ABV|BLW|SFC\/|FL\d{3}|MOV|STNR|NC|INTSF|WKN)\b/)[0]);
+  if (area) out.push({ label: 'Alan', text: gCap(area) });
+  const lv = g.base != null && g.top != null ? `${sigFl(g.base)} ile ${sigFl(g.top)} arasında` : g.top != null ? `${g.base === 0 ? 'yüzeyden' : 'tabanı belirtilmemiş,'} ${sigFl(g.top)} seviyesine kadar` : g.base != null ? `${sigFl(g.base)} ve üzerinde` : '';
+  if (lv) out.push({ label: 'Yükseklik', text: gCap(lv) });
+  const mv = body.match(/\bMOV ([NSEW]{1,3})(?: (\d+)\s?(KT|KMH))?\b/);
+  if (/\bSTNR\b/.test(body)) out.push({ label: 'Hareket', text: 'Hareketsiz' });
+  else if (mv && SIG_MOV[mv[1]]) out.push({ label: 'Hareket', text: `${gCap(SIG_MOV[mv[1]])} doğru ilerliyor${mv[2] ? `, ${mv[2]} ${mv[3] === 'KT' ? 'kt' : 'km/sa'} hızla` : ''}` });
+  out.push({ label: 'Gelişim', text: g.chng === 'INTSF' ? 'Şiddetleniyor' : g.chng === 'WKN' ? 'Zayıflıyor' : 'Değişmiyor' });
+  if (g.from && g.to) out.push({ label: 'Geçerlilik', text: `${sigHm(g.from)}–${sigHm(g.to)} UTC` });
+  if (fir) out.push({ label: 'Bölge', text: fir[1] });
+  return out;
+}
