@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {
   obsDate, flightCategory, latest, decodeMetar, decodeTaf, decodeRemarks, windComponents,
   runwayEnds, sunTimes, humidity, densityAltitude, wxText, explainTokens, summaryTR, hazards, lowestBase, ceiling, freezingLevel, tafDate, tafAt, compareTaf, inPoly,
+  categoryWhy, explainGamet,
 } from '../web/wx.js';
 import { parseRasat, parseGamet } from '../worker/sources.js';
 
@@ -372,4 +373,24 @@ test('parseGamet: keyed by issuing aerodrome, rendered markup only (not the esca
   assert.equal(g.LTAB.length, 1);
   assert.deepEqual([g.LTAB[0].area, g.LTAB[0].from, g.LTAB[0].to], ['LTAA ANKARA FIR/A1', '050800', '051400']);
   assert.deepEqual(g.LTAC, []);
+});
+
+test('categoryWhy: names the visibility / ceiling that decides the category', () => {
+  const ifr = categoryWhy(decodeMetar('LTXX 051150Z 01012KT 6000 BKN008 05/02 Q1027'));
+  assert.equal(ifr.cat, 'IFR');
+  assert.ok(ifr.why.some((w) => /tavan/.test(w) && /IFR/.test(w)));
+  assert.ok(ifr.why.some((w) => /Diğer etken/.test(w))); // visibility 6 km alone would be MVFR
+  const vfr = categoryWhy(decodeMetar('LTXX 051150Z 24004KT 9999 SCT035 BKN100 06/M05 Q1020'));
+  assert.equal(vfr.cat, 'VFR');
+  assert.match(vfr.why[0], /hiçbir sınır aşılmadı/);
+});
+
+test('explainGamet: fields are labelled and temperatures decoded', () => {
+  const rows = explainGamet('VALID 050800/051400 LTAB- LTAA ANKARA FIR/A1 BLW FL150 SECN I SIGWX : LCA RA SECN II PSYS : 06H 1024HPA STNR NC WIND/T (AMSL) : 1000FT 350/06KT PS02 5000FT 330/19KT MS04 7000FT 060/11KT 00 FZLVL (AMSL) : 2000FT VA : NIL=');
+  const get = (k) => rows.find((r) => r.key === k)?.text;
+  assert.equal(get('SIGWX'), 'yer yer yağmur');
+  assert.match(get('WIND/T'), /1\.000 ft: 350° 6 kt, \+2°C/);
+  assert.match(get('WIND/T'), /5\.000 ft: 330° 19 kt, −4°C/);
+  assert.match(get('WIND/T'), /7\.000 ft: 060° 11 kt, 0°C/);
+  assert.equal(get('VA'), 'yok');
 });

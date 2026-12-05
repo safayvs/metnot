@@ -2,7 +2,7 @@ import {
   obsDate, latest, sortByTime, decodeMetar, decodeTaf, categoryOf, ceiling, humidity,
   windComponents, runwayEnds, sunTimes, wxText, windText, visText, COVER_TR, cloudTypeText, TREND_TR,
   explainTokens, summaryTR, hazards, lowestBase, octas, tafAt, compareTaf, inPoly, units, spdText, altText, pressText,
-  CLS, LAYER_FN, breaches as breachesOf, nearest, dirTR, alertState, alertMsgs, NOTIF_DEFAULT,
+  CLS, LAYER_FN, breaches as breachesOf, nearest, dirTR, alertState, alertMsgs, NOTIF_DEFAULT, explainGamet, categoryWhy,
 } from './wx.js';
 import { t as tt, getLang, setLang, translateStatic } from './i18n.js';
 import { ILLER } from './tr-iller.js';
@@ -101,7 +101,7 @@ async function airport(id) {
 }
 
 // ---------- shared pieces ----------
-const catBadge = (c, big, old) => html`<span class="cat ${c || 'NA'} ${big ? 'big' : ''} ${old ? 'old' : ''}" title="${old ? 'Eski rasat — güncel olmayabilir' : 'Uçuş kategorisi'}">${c || '—'}</span>`;
+const catBadge = (c, big, old, m, id) => html`<span class="cat ${c || 'NA'} ${big ? 'big' : ''} ${old ? 'old' : ''}" title="${old ? 'Eski rasat — güncel olmayabilir' : m ? 'Neden bu kategori? Dokunun' : 'Uçuş kategorisi'}"${m && c ? raw(' role="button" tabindex="0"') : ''} ${m && c ? html`data-action="catwhy" data-id="${id}" data-m="${m}"` : ''}>${c || '—'}</span>`;
 // civ | mil | joint | closed — one word per aerodrome, used by the filters, the map and the badges.
 const useOf = (s) => (s.closed ? 'closed' : s.mil ? 'mil' : s.joint ? 'joint' : 'civ');
 const USES = [['all', 'Tümü'], ['civ', 'Sivil'], ['mil', 'Askeri'], ['joint', 'Ortak']];
@@ -305,7 +305,7 @@ function paintFavs() {
       ${favBtn(id)}
       <a class="frow-main" href="#/ap/${id}"><span class="icao">${id}</span>
         <span class="frow-name">${catalog[id]?.name || ''} ${milBadge(catalog[id])}</span>
-        ${catBadge(d && categoryOf(d))}${ic.next}</a>
+        ${catBadge(d && categoryOf(d), false, false, m, id)}${ic.next}</a>
       <select class="grp-sel" data-grp="${id}" aria-label="${id} grubu">
         <option value="" ${grpOf(id) ? '' : raw('selected')}>Grupsuz</option>
         ${names.map((n) => html`<option value="${n}" ${grpOf(id) === n ? raw('selected') : ''}>${n}</option>`)}
@@ -340,11 +340,35 @@ async function renderFavs() {
 
 // GAMET: area forecast for the FIR sub-area this aerodrome issues it for. Shown raw, one section per line.
 const ddhhmm = (s) => `${s.slice(0, 2)}. gün ${s.slice(2, 4)}:${s.slice(4)}Z`;
+const subOf = (g) => g.area.match(/FIR\/(\w+)/)?.[1] || '';
+// One GAMET: sub-area and validity, each field in plain Turkish, the raw text folded away below.
+const gametBody = (g) => html`<div class="gamet"><div class="gamet-h"><b>${subOf(g) ? `${subOf(g)} · ` : ''}${g.area}</b><span class="muted">${ddhhmm(g.from)} – ${ddhhmm(g.to)}</span></div>
+  <dl class="gx">${explainGamet(g.text).map((r) => html`<div><dt>${r.label}</dt><dd>${r.text}</dd></div>`)}</dl>
+  <details class="gamet-rawbox"><summary class="small muted">${tt('Ham metin')}</summary><pre class="raw gamet-raw">${g.text}</pre></details></div>`;
 const gametCard = (list) => html`<section class="card" data-fold="open">
   <div class="card-head"><h2>GAMET</h2><span class="muted small">${tt('Alçak seviye bölge tahmini (FL150 altı)')}</span></div>
-  ${list.map((g) => html`<div class="gamet"><div class="gamet-h"><b>${g.area}</b><span class="muted">${ddhhmm(g.from)} – ${ddhhmm(g.to)}</span></div>
-    <pre class="raw gamet-raw">${g.text.replace(/ (SECN I{1,2}) /g, '\n$1 ').replace(/ (WIND\/T|CLD|FZLVL|MNM QNH|SEA|VA|PSYS) ?:/g, '\n$1 :')}</pre></div>`)}
+  ${list.map(gametBody)}
 </section>`;
+
+// GAMET tab: every current GAMET, ordered by FIR sub-area (A1, A2 … B1, B2), with the aerodrome that issues it.
+async function renderGamet() {
+  setTitle('GAMET');
+  view.innerHTML = val(html`<div class="section-head"><h2>GAMET</h2><button class="btn ghost sm" data-action="refresh">${ic.refresh}${tt('Yenile')}</button></div>
+    <p class="muted small">${tt('Alçak seviye bölge tahminleri (FL150 altı), FIR alt bölgesine göre sıralı. Her tahmin, yayınlayan meydanın bölgesi içindir.')}</p>
+    <div id="gamets"><div class="loading">${tt('Yükleniyor…')}</div></div>`);
+  try {
+    const { data, offline } = await api('/api/gamet');
+    if (!$('#gamets')) return;
+    const all = Object.entries(data.gamet || {}).flatMap(([id, l]) => l.map((g) => ({ ...g, id })))
+      .sort((a, b) => subOf(a).localeCompare(subOf(b), 'tr', { numeric: true }) || a.id.localeCompare(b.id));
+    $('#gamets').innerHTML = val(all.length ? all.map((g) => html`<section class="card gamet-card"><div class="card-head"><h2><a href="#/ap/${g.id}">${g.id}</a></h2><span class="muted small">${catalog[g.id]?.name || ''}</span></div>${gametBody(g)}</section>`)
+      : html`<div class="empty">${ic.info}<p>${tt('Şu an yayında GAMET yok.')}</p></div>`);
+    setStatus(`${offline ? tt('Çevrimdışı — son veri') : tt('Güncellendi')} ${hhmmZ(new Date(data.fetchedAt))}`, offline ? 'warn' : '');
+  } catch {
+    if ($('#gamets')) $('#gamets').innerHTML = val(html`<div class="empty err">${ic.warn}<p>${tt('Veri alınamadı. Bağlantınızı kontrol edin.')}</p></div>`);
+    setStatus(tt('Bağlantı hatası'), 'err');
+  }
+}
 
 function favCard(id, st, now) {
   const info = catalog[id];
@@ -358,7 +382,7 @@ function favCard(id, st, now) {
   const fcat = fc && categoryOf(fc);
   return html`
     <a class="fav c-${(d && categoryOf(d)) || 'NA'}" href="#/ap/${id}" data-id="${id}">
-      <div class="fav-top"><span class="icao">${id}</span>${milBadge(info)}${catBadge(d && categoryOf(d), false, min > STALE_MIN)}<button type="button" class="fav-grip" tabindex="0" aria-label="${id}: ${tt('basılı tutup sürükleyerek sırayı değiştir')}" title="${tt('Sıralamak için basılı tutup sürükle')}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 7h14M5 12h14M5 17h14"/></svg></button></div>
+      <div class="fav-top"><span class="icao">${id}</span>${milBadge(info)}${catBadge(d && categoryOf(d), false, min > STALE_MIN, m, id)}<button type="button" class="fav-grip" tabindex="0" aria-label="${id}: ${tt('basılı tutup sürükleyerek sırayı değiştir')}" title="${tt('Sıralamak için basılı tutup sürükle')}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 7h14M5 12h14M5 17h14"/></svg></button></div>
       <div class="fav-name">${info?.name || ''}</div>
       ${st?.error ? html`<div class="fav-msg err">${ic.warn}Kaynak hatası</div>`
         : !d ? html`<div class="fav-msg">Güncel METAR yok${info?.mil ? ' — meydan kapalı olabilir' : ''}</div>`
@@ -404,7 +428,7 @@ async function renderDetail(id) {
     <section class="hero card">
       <div class="hero-top">
         <div class="hero-id"><h1>${id}</h1>${info?.iata ? html`<span class="tag">${info.iata}</span>` : ''}${milBadge(info)}${foreignBadge(id)}</div>
-        <div class="hero-act">${catBadge(d && categoryOf(d), true, min > STALE_MIN)}${favBtn(id, true)}</div>
+        <div class="hero-act">${catBadge(d && categoryOf(d), true, min > STALE_MIN, m, id)}${favBtn(id, true)}</div>
       </div>
       <div class="hero-main">
         <div class="hero-name">${info?.name || 'Bilinmeyen meydan'}</div>
@@ -413,6 +437,7 @@ async function renderDetail(id) {
           ${info ? html`<span class="muted">${ic.sun} ${sunNote(info, now)}</span>` : ''}
           ${st?.source ? html`<span class="muted">Kaynak: ${st.source}${wx.offline ? ' (çevrimdışı kopya)' : ''}</span>` : ''}
         </div>
+        ${info?.rwy?.length ? html`<ul class="hero-rwy" aria-label="${tt('Pistler')}">${info.rwy.map((r) => html`<li><b>${r.id}</b><span>${rwyDim(r.dim)}</span><span class="muted">${[RWY_SURF[r.surf] || r.surf, info.elev != null ? `${info.elev.toLocaleString('tr-TR')} ft MSL` : ''].filter(Boolean).join(' · ')}</span></li>`)}</ul>` : ''}
       </div>
     </section>
 
@@ -577,18 +602,6 @@ function compass(w, rwys = []) {
   }).join('');
   const labels = [['K', 0], ['D', 90], ['G', 180], ['B', 270]].map(([l, deg]) => { const [x, y] = P(deg, 33); return `<text x="${x}" y="${y}" class="cl">${l}</text>`; }).join('');
   const runways = (rwys || []).map((r) => { const e = runwayEnds(r)[0]; return e ? `<rect x="-3.5" y="-20" width="7" height="40" rx="1" class="rwy" transform="rotate(${e.hdg})"/>` : ''; }).join('');
-  // Runway numbers are printed just outside the ring, at the end you land on (opposite the heading). Ends whose headings
-  // are under 14° apart (21L/21R, 05/06) share one label so the numbers never overprint each other; L/R letters are left to the runway table.
-  const ends = [];
-  for (const r of rwys || []) for (const e of runwayEnds(r)) ends.push({ hdg: (Math.round(e.hdg) + 180) % 360, id: e.id });
-  ends.sort((p, q) => p.hdg - q.hdg);
-  const clusters = [];
-  for (const e of ends) { const c = clusters[clusters.length - 1]; if (c && e.hdg - c.at[c.at.length - 1] < 14) { c.at.push(e.hdg); c.ids.push(e.id); } else clusters.push({ at: [e.hdg], ids: [e.id] }); }
-  const rwLabels = clusters.map((c) => {
-    const nums = [...new Set(c.ids.map((x) => x.match(/^\d+/)?.[0] ?? x))];
-    const [x, y] = P(c.at.reduce((p, q) => p + q, 0) / c.at.length, 56);
-    return `<text x="${x}" y="${y}" class="rwl">${nums.sort().join('/')}</text>`;
-  }).join('');
   let arrow = '';
   if (w?.from != null) {
     const [a, b] = [P(w.from, 50), P(w.to, 50)];
@@ -600,8 +613,8 @@ function compass(w, rwys = []) {
     const [x2, y2] = P(w.dir, 12);
     arrow += `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" class="arrow"/><polygon points="0,-12 -5,-22 5,-22" class="arrow-head" transform="rotate(${w.dir})"/>`;
   }
-  return raw(`<svg class="compass" viewBox="-66 -66 132 132" role="img" aria-label="Rüzgâr ${w?.dir ?? 'değişken'} derece">
-    <circle r="46" class="ring"/>${ticks}${runways}${rwLabels}${labels}${arrow}<circle r="2.5" class="hub"/></svg>`);
+  return raw(`<svg class="compass" viewBox="-56 -56 112 112" role="img" aria-label="Rüzgâr ${w?.dir ?? 'değişken'} derece">
+    <circle r="46" class="ring"/>${ticks}${runways}${labels}${arrow}<circle r="2.5" class="hub"/></svg>`);
 }
 
 function runwayBlock(d, info) {
@@ -692,12 +705,13 @@ function sunNote(s, now) {
   return tomorrow?.rise ? `Gündoğumuna ${dur(tomorrow.rise - now)}` : '';
 }
 
+const RWY_SURF = { H: 'Sert zemin', A: 'Asfalt', C: 'Beton', G: 'Çim', T: 'Çim', W: 'Su', D: 'Toprak' };
+const rwyDim = (x) => { const [l, w] = (x || '').split('x').map(Number); return l ? `${l.toLocaleString('tr-TR')} × ${w} ft (${Math.round(l * 0.3048).toLocaleString('tr-TR')} × ${Math.round(w * 0.3048)} m)` : ''; };
+
 function airportBlock(s, now) {
   // Use the station's local (solar) date, not the UTC date: after local midnight show the new day.
   const sun = s.lat != null ? sunTimes(new Date(now.getTime() + (s.lon / 15) * 36e5), s.lat, s.lon) : null;
   const tr = s.id.startsWith('LT');
-  const surf = { H: 'Sert zemin', A: 'Asfalt', C: 'Beton', G: 'Çim', T: 'Çim', W: 'Su', D: 'Toprak' };
-  const dim = (x) => { const [l, w] = (x || '').split('x').map(Number); return l ? `${l.toLocaleString('tr-TR')} × ${w} ft (${Math.round(l * 0.3048).toLocaleString('tr-TR')} m)` : ''; };
   return html`
     <section class="card" data-fold="closed">
       <div class="card-head"><h2>Meydan bilgisi</h2></div>
@@ -707,7 +721,7 @@ function airportBlock(s, now) {
         ${sun ? html`<div class="wide"><span>${ic.sun} Gündoğumu – günbatımı</span><b>${tr ? `${hhmmTR(sun.rise)} – ${hhmmTR(sun.set)} TR` : `${hhmmZ(sun.rise)} – ${hhmmZ(sun.set)}Z`}</b>${tr ? html`<small class="muted">${hhmmZ(sun.rise)} – ${hhmmZ(sun.set)}Z</small>` : ''}</div>` : ''}
       </div>
       ${s.rwy?.length ? html`<div class="sub-head">Pistler</div><ul class="rows">${s.rwy.map((r) => html`
-        <li><span class="code">${r.id}</span><span>${dim(r.dim)}</span><span class="right muted">${surf[r.surf] || r.surf || ''}</span></li>`)}</ul>` : ''}
+        <li><span class="code">${r.id}</span><span>${rwyDim(r.dim)}</span><span class="right muted">${RWY_SURF[r.surf] || r.surf || ''}</span></li>`)}</ul>` : ''}
       ${s.freqs ? html`<div class="sub-head">Frekanslar</div><div class="chips">${s.freqs.split(';').map((f) => { const [n, v] = f.split(','); return html`<span class="chip static"><b>${n}</b> ${v}</span>`; })}</div>` : ''}
       <p class="muted small">Kaynak: aviationweather.gov. Uçuştan önce AIP/NOTAM ile doğrulayın.</p>
     </section>`;
@@ -1043,12 +1057,18 @@ async function renderRoute() {
       if (!$('#rout')) return; // left the page meanwhile
       const now = new Date();
       const cards = Object.entries(v).filter(([, id]) => id).map(([k, id]) => routeCard(k, id, data.stations[id], now));
+      const extra = await routeExtras(cards.map((c) => c.id));
+      if (!$('#rout')) return;
       const worst = cards.reduce((a, c) => (c.cat && (!a || RANK[c.cat] > RANK[a]) ? c.cat : a), null);
-      brief = [`Rota brifingi ${hhmmZ(now)}`, ...cards.map((c) => c.text), '', 'metnot — bilgilendirme amaçlıdır, resmi brifing değildir.'].join('\n');
+      brief = [`Rota brifingi ${hhmmZ(now)}`, ...cards.map((c) => c.text), ...extra.text, '', 'metnot — bilgilendirme amaçlıdır, resmi brifing değildir.'].join('\n');
       $('#routeshare').hidden = false;
       $('#rout').innerHTML = val(html`
         <div class="route-sum">${worst ? html`En kötü kategori: ${catBadge(worst)}` : 'Güncel METAR alınamadı'}${offline ? html` <span class="tag">çevrimdışı kopya</span>` : ''}</div>
-        <div class="route-grid">${cards.map((c) => c.html)}</div><div id="altslot"></div>`);
+        <div class="route-grid">${cards.map((c) => c.html)}</div>${extra.html}
+        <section class="card"><div class="card-head"><h2>${tt('Birleşik rapor')}</h2>
+          <button class="icon-btn" data-action="copy" data-text="${brief}" aria-label="${tt('Raporu kopyala')}">${ic.copy}</button></div>
+          <pre class="raw route-report">${brief}</pre></section>
+        <div id="altslot"></div>`);
       const dstCat = cards.find((c) => c.role === 'dst')?.cat;
       if (dstCat && RANK[dstCat] >= 2 && !v.alt) loadAlternates(v.dst, catalog[v.dst]);
       setStatus(`Güncellendi ${hhmmZ(now)}`);
@@ -1056,6 +1076,27 @@ async function renderRoute() {
   };
   $('#rf').addEventListener('submit', (e) => { e.preventDefault(); run(); });
   if (saved.dep && saved.dst) run(); else setStatus('');
+}
+
+// SIGMETs over the route's aerodromes and the GAMET each Turkish one issues, merged into the one report.
+async function routeExtras(ids) {
+  const lt = ids.filter((i) => i.startsWith('LT'));
+  const [sig, gm] = await Promise.all([
+    loadSigmets().catch(() => []),
+    lt.length ? api(`/api/gamet?ids=${lt.join(',')}`).then((r) => r.data.gamet || {}).catch(() => ({})) : {},
+  ]);
+  const hits = sig.filter((g) => ids.some((i) => catalog[i]?.lat != null && inPoly(catalog[i].lat, catalog[i].lon, g.coords)));
+  const gam = ids.flatMap((i) => (gm[i] || []).map((g) => ({ ...g, id: i })));
+  const secn1 = (g) => g.text.match(/SECN I (.*?)(?: SECN II|$)/)?.[1]?.trim() || '';
+  const text = [
+    ...hits.map((g) => `SIGMET ${g.fir} ${HAZ_TR[g.hazard] || g.hazard}${g.qualifier ? ` (${g.qualifier})` : ''}`),
+    ...gam.map((g) => `GAMET ${g.area} (${g.id}): ${secn1(g)}`),
+  ];
+  return {
+    text: text.length ? ['', ...text] : [],
+    html: hits.length || gam.length ? html`${hits.length ? sigmetCard(hits, tt('Rotada SIGMET')) : ''}
+      ${gam.length ? html`<section class="card"><div class="card-head"><h2>GAMET</h2></div>${gam.map((g) => html`<div class="gamet"><div class="gamet-h"><b>${g.area}</b><span class="muted">${g.id} · ${ddhhmm(g.from)} – ${ddhhmm(g.to)}</span></div><p class="small">${secn1(g) || '—'}</p></div>`)}</section>` : ''}` : '',
+  };
 }
 
 function routeCard(role, id, st, now) {
@@ -1071,11 +1112,11 @@ function routeCard(role, id, st, now) {
   const cat = d && categoryOf(d);
   const fcLine = fc ? `${categoryOf(fc) ?? '—'} · ${[windText(fc.wind), fc.cavok ? 'CAVOK' : visText(fc.vis)].join(' · ')}` : '';
   return {
-    cat, role,
-    text: `${ROLE_TR[role]} ${id} ${info?.name || ''}${d ? ` — ${cat} · ${line}` : ' — METAR yok'}${fcLine ? `\n   TAF şu an: ${fcLine}` : ''}`,
+    cat, role, id,
+    text: `${ROLE_TR[role]} ${id} ${info?.name || ''}${d ? ` — ${cat} · ${line}` : ' — METAR yok'}${fcLine ? `\n   TAF şu an: ${fcLine}` : ''}${m ? `\n   ${m}` : ''}${taf ? `\n   ${taf}` : ''}`,
     html: html`<a class="card route-card" href="#/ap/${id}">
       <div class="route-role">${ROLE_TR[role]}</div>
-      <div class="fav-top"><span class="icao">${id}</span>${milBadge(info)}${catBadge(cat)}</div>
+      <div class="fav-top"><span class="icao">${id}</span>${milBadge(info)}${catBadge(cat, false, false, m, id)}</div>
       <div class="fav-name">${info?.name || ''}</div>
       ${d ? html`<p class="small">${line}</p>${fcLine ? html`<p class="small muted">TAF (şu an): ${fcLine}</p>` : ''}
         <div class="fav-foot"><span class="${(now - t) / 60000 > STALE_MIN ? 'stale' : ''}">${hhmmZ(t)} · ${ageText(now - t)}</span></div>` : html`<p class="muted small">Güncel METAR yok${info?.mil ? ' — meydan kapalı olabilir' : ''}.</p>`}
@@ -1139,11 +1180,30 @@ function setTitle(t) {
   document.querySelectorAll('.nav a').forEach((a) => a.setAttribute('aria-current', a.dataset.r === (r === 'ap' ? '' : r) ? 'page' : 'false'));
 }
 
+// Tap a flight-category badge: say which visibility / ceiling put the aerodrome in it.
+let whyEl = null;
+const closeWhy = () => { whyEl?.remove(); whyEl = null; };
+function showWhy(id, m) {
+  const w = categoryWhy(decodeMetar(m));
+  closeWhy();
+  if (!w) return;
+  whyEl = document.createElement('div');
+  whyEl.className = 'why';
+  whyEl.setAttribute('role', 'dialog');
+  whyEl.innerHTML = val(html`<div class="why-h"><span class="cat ${w.cat}">${w.cat}</span><b>${id}</b><button class="icon-btn" data-action="why-x" aria-label="${tt('Kapat')}">✕</button></div>
+    <ul>${w.why.map((x) => html`<li>${x}</li>`)}</ul><p class="muted small">${w.rule}</p><code class="why-m">${m}</code>`);
+  document.body.append(whyEl);
+}
+document.addEventListener('click', (e) => { if (whyEl && !whyEl.contains(e.target) && !e.target.closest('[data-action="catwhy"]')) closeWhy(); }, true);
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeWhy(); else if (e.key === 'Enter' && e.target.matches?.('[data-action="catwhy"]')) showWhy(e.target.dataset.id, e.target.dataset.m); });
+
 function route() {
+  closeWhy();
   const [, r = '', arg] = location.hash.split('/');
   window.scrollTo(0, 0);
   if (r === 'ap' && arg) return renderDetail(arg.toUpperCase());
   if (r === 'list') return renderList();
+  if (r === 'gamet') return renderGamet();
   if (r === 'fav') return renderFavs();
   if (r === 'map') return renderMap();
   if (r === 'route') return renderRoute();
@@ -1227,6 +1287,8 @@ document.addEventListener('click', async (e) => {
       try { await navigator.clipboard.writeText(brief); toast('Brifing panoya kopyalandı'); } catch { toast('Paylaşılamadı', null, 'warn'); }
     }
   } else if (action === 'refresh') route();
+  else if (action === 'catwhy') { e.preventDefault(); showWhy(id, el.dataset.m); }
+  else if (action === 'why-x') closeWhy();
   else if (action === 'copy') {
     try { await navigator.clipboard.writeText(el.dataset.text); toast('Panoya kopyalandı'); } catch { toast('Kopyalanamadı', null, 'warn'); }
   } else if (action === 'clear-favs') {
@@ -1357,19 +1419,23 @@ document.addEventListener('pointerdown', (e) => {
   e.preventDefault();
   const [x0, y0] = [e.clientX, e.clientY];
   let on = false;
-  const timer = setTimeout(() => { on = true; card.classList.add('drag'); navigator.vibrate?.(12); }, 180);
+  const r0 = card.getBoundingClientRect(), [gx, gy] = [x0 - r0.left, y0 - r0.top];
+  // The lifted card follows the finger (the others dim); the gap it leaves is where it will land.
+  const follow = (x, y) => { card.style.transform = ''; const r = card.getBoundingClientRect(); card.style.transform = `translate(${x - gx - r.left}px, ${y - gy - r.top}px) scale(1.04) rotate(-1deg)`; };
+  const timer = setTimeout(() => { on = true; card.classList.add('drag'); box.classList.add('dragging'); document.body.classList.add('no-sel'); navigator.vibrate?.(12); follow(x0, y0); }, 180);
   const move = (ev) => {
     if (!on) { if (Math.hypot(ev.clientX - x0, ev.clientY - y0) > 10) end(); return; }
     ev.preventDefault();
     const over = [...box.querySelectorAll('.fav[data-id]')].find((c) => { const r = c.getBoundingClientRect();
       return c !== card && grpOf(c.dataset.id) === grpOf(card.dataset.id) && ev.clientX >= r.left && ev.clientX <= r.right && ev.clientY >= r.top && ev.clientY <= r.bottom; });
-    if (over) box.insertBefore(card, card.compareDocumentPosition(over) & Node.DOCUMENT_POSITION_FOLLOWING ? over.nextSibling : over);
+    if (over) { box.insertBefore(card, card.compareDocumentPosition(over) & Node.DOCUMENT_POSITION_FOLLOWING ? over.nextSibling : over); navigator.vibrate?.(6); }
+    follow(ev.clientX, ev.clientY);
   };
   function end() {
     clearTimeout(timer);
     document.removeEventListener('pointermove', move); document.removeEventListener('pointerup', end); document.removeEventListener('pointercancel', end);
     if (!on) return;
-    card.classList.remove('drag');
+    card.classList.remove('drag'); card.style.transform = ''; box.classList.remove('dragging'); document.body.classList.remove('no-sel');
     const swallow = (c) => c.preventDefault(); // the release must not open the airport
     document.addEventListener('click', swallow, true);
     setTimeout(() => document.removeEventListener('click', swallow, true), 400);

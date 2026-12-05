@@ -56,6 +56,8 @@ export function parseGamet(html, ids) {
   }
   return out;
 }
+// The aerodromes that issue a GAMET for their FIR sub-area (A1–A6 Ankara FIR, B1–B2 İstanbul FIR).
+export const GAMET_ISSUERS = 'LTAB LTAN LTAP LTAT LTCC LTCE LTBJ LTFB'.split(' ');
 export async function gametFromRasat(ids) {
   const out = {};
   for (let i = 0; i < ids.length; i += RASAT_CHUNK) {

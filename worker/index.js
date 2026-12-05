@@ -1,5 +1,5 @@
 import { pushRoute, runPush } from './push.js';
-import { fromRasat, fromAwc, airportsFromAwc, sigmetsFromAwc, gametFromRasat } from './sources.js';
+import { fromRasat, fromAwc, airportsFromAwc, sigmetsFromAwc, gametFromRasat, GAMET_ISSUERS } from './sources.js';
 
 const TTL = 300; // seconds; also keeps load on MGM low: one upstream hit per id-set per 5 min
 const MAX_IDS = 20;
@@ -48,7 +48,7 @@ export default {
       return cached(`${url.origin}/api/sigmet`, ctx, TTL, async () => ({ body: { fetchedAt: new Date().toISOString(), sigmets: await sigmetsFromAwc() }, ok: true }));
     }
     if (route === '/api/gamet') {
-      const lt = ids.filter((i) => i.startsWith('LT')).slice(0, 10);
+      const lt = ids.length ? ids.filter((i) => i.startsWith('LT')).slice(0, 10) : GAMET_ISSUERS; // no ids: every issuer
       if (!lt.length) return json({ error: 'LT ile başlayan ids gerekli' }, 400);
       return cached(`${url.origin}/api/gamet?ids=${lt}`, ctx, 900, async () => ({ body: { fetchedAt: new Date().toISOString(), gamet: await gametFromRasat(lt) }, ok: true }));
     }

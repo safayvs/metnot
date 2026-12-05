@@ -90,6 +90,33 @@ export function categoryOf(d) {
   return 'VFR';
 }
 
+// Why a report got its category: the visibility and the ceiling are each rated, the worse one decides.
+const CAT_RULE = {
+  VFR: 'VFR: tavan 3.000 ft’in üstünde ve görüş 5 mil’den (8 km) fazla.',
+  MVFR: 'MVFR: tavan 1.000–3.000 ft veya görüş 3–5 mil (4,8–8 km).',
+  IFR: 'IFR: tavan 500–999 ft veya görüş 1–3 mil (1,6–4,8 km).',
+  LIFR: 'LIFR: tavan 500 ft’in altında veya görüş 1 mil’den (1,6 km) az.',
+};
+export function categoryWhy(d) {
+  const cat = categoryOf(d);
+  if (!cat) return null;
+  const ceil = ceiling(d), vis = d.vis;
+  const rate = (v, lim) => (v == null ? 'VFR' : v < lim[0] ? 'LIFR' : v < lim[1] ? 'IFR' : v <= lim[2] ? 'MVFR' : 'VFR');
+  const vc = vis == null ? 'VFR' : vis < M_PER_SM ? 'LIFR' : vis < 3 * M_PER_SM ? 'IFR' : vis <= 5 * M_PER_SM ? 'MVFR' : 'VFR';
+  const cc = ceil == null ? 'VFR' : rate(ceil, [500, 1000, 3000]);
+  const visTxt = d.cavok ? 'CAVOK (görüş 10 km ve üzeri)' : vis != null ? `görüş ${visText(vis)}` : 'görüş bildirilmedi';
+  const ceilTxt = ceil != null ? `tavan ${altText(ceil)} (en alçak BKN/OVC/VV katmanı)` : d.cavok ? 'bulut yok' : 'BKN/OVC/VV katmanı yok, tavan sınırlayıcı değil';
+  const why = [];
+  if (cat === 'VFR') why.push(`${visTxt} ve ${ceilTxt}: hiçbir sınır aşılmadı.`);
+  else {
+    if (vc === cat) why.push(`${visTxt} → görüş ${cat} sınırında.`);
+    if (cc === cat) why.push(`${ceilTxt} → tavan ${cat} sınırında.`);
+    const other = vc === cat ? [cc, ceilTxt] : [vc, visTxt];
+    if (other[0] !== cat) why.push(`Diğer etken (${other[1]}) daha iyi: ${other[0]}.`);
+  }
+  return { cat, why, rule: CAT_RULE[cat] };
+}
+
 // FAA flight category from the main body (trend and remarks ignored).
 export const flightCategory = (raw) => categoryOf(decodeMetar(raw));
 
@@ -563,6 +590,48 @@ export function bearingDeg(a, b) {
 }
 export const dirTR = (deg) => ['kuzey', 'kuzeydoğu', 'doğu', 'güneydoğu', 'güney', 'güneybatı', 'batı', 'kuzeybatı'][Math.round(deg / 45) % 8];
 // The n closest stations (with coordinates) within maxKm of `from`, nearest first.
+// GAMET: break the raw text into its labelled fields and put each in plain Turkish.
+const GAMET_KEYS = [
+  ['SFC WIND', 'Yüzey rüzgârı'], ['SFC VIS', 'Yüzey görüşü'], ['SIGWX', 'Önemli hava olayları'], ['SIG CLD', 'Önemli bulutlar'],
+  ['MT OBSC', 'Dağ örtülmesi'], ['ICE', 'Buzlanma'], ['TURB', 'Türbülans'], ['SIGMET APPLICABLE', 'Geçerli SIGMET'], ['HAZARDOUS WX', 'Tehlikeli hava olayları'],
+  ['PSYS', 'Basınç sistemleri'], ['WIND/T', 'Yüksekte rüzgâr ve sıcaklık'], ['CLD', 'Bulutlar'], ['FZLVL', 'Donma seviyesi'], ['MNM QNH', 'En düşük QNH'],
+  ['SEA', 'Deniz'], ['VA', 'Volkanik kül'],
+];
+const GAMET_WORDS = [
+  [/\bNIL\b/g, 'yok'], [/\bLCA\b/g, 'yer yer'], [/\bOCNL\b/g, 'ara sıra'], [/\bFBL\b/g, 'hafif'], [/\bMOD\b/g, 'orta'], [/\bSEV\b/g, 'şiddetli'],
+  [/\bABV\b/g, 'üzerinde'], [/\bBLW\b/g, 'altında'], [/\bSFC\b/g, 'yüzey'], [/\bAND\b/g, 've'], [/\bTSRA\b/g, 'gök gürültülü sağanak'], [/\bSHRA\b/g, 'sağanak yağmur'],
+  [/\bSHSN\b/g, 'kar sağanağı'], [/\bRASN\b/g, 'karla karışık yağmur'], [/\bSNRA\b/g, 'karla karışık yağmur'], [/\bRA\b/g, 'yağmur'], [/\bSN\b/g, 'kar'], [/\bDZ\b/g, 'çise'],
+  [/\bBCFG\b/g, 'parçalı sis'], [/\bFG\b/g, 'sis'], [/\bBR\b/g, 'pus'], [/\bHZ\b/g, 'hafif sis'], [/\bTS\b/g, 'oraj'], [/\bFZRA\b/g, 'dondurucu yağmur'],
+  [/\bSTNR\b/g, 'durağan'], [/\bNC\b/g, 'değişmiyor'], [/\bWKN\b/g, 'zayıflıyor'], [/\bINTSF\b/g, 'şiddetleniyor'], [/\bMOV\b/g, 'hareket'],
+  [/\bFEW\b/g, 'az'], [/\bSCT\b/g, 'dağınık'], [/\bBKN\b/g, 'parçalı'], [/\bOVC\b/g, 'kapalı'], [/\bCB\b/g, 'kümülonimbüs'], [/\bTCU\b/g, 'kule kümülüs'],
+  [/\bCU\b/g, 'kümülüs'], [/\bSC\b/g, 'stratokümülüs'], [/\bAC\b/g, 'altokümülüs'], [/\bAS\b/g, 'altostratus'], [/\bST\b/g, 'stratus'], [/\bNS\b/g, 'nimbostratus'],
+  [/\bHPA\b/g, 'hPa'], [/\bKT\b/g, 'kt'], [/(\d)KT\b/g, '$1 kt'], [/(\d)HPA\b/g, '$1 hPa'], [/\bHGT\b/g, 'dalga yüksekliği'], [/\bAMSL\b/g, 'deniz seviyesinden'], [/\bAGL\b/g, 'yerden'],
+];
+const GAMET_DIR = { N: 'kuzeyi', NE: 'kuzeydoğusu', E: 'doğusu', SE: 'güneydoğusu', S: 'güneyi', SW: 'güneybatısı', W: 'batısı', NW: 'kuzeybatısı' };
+export function explainGamet(text) {
+  const body = text.replace(/^VALID \S+ \S+ /, '').replace(/^.*?FL\d+ /, '');
+  const secs = body.split(/\bSECN (?=I)/).filter(Boolean);
+  const keyRe = new RegExp(`\\b(${GAMET_KEYS.map(([k]) => k.replace(/[/ ]/g, (c) => (c === ' ' ? '\\s' : '\\/'))).join('|')})(?:\\s*\\((?:AMSL|AGL)\\))?\\s*:?`, 'g');
+  const rows = [];
+  for (const m of body.matchAll(keyRe)) rows.push({ i: m.index, end: m.index + m[0].length, k: m[1].replace(/\s+/g, ' ') });
+  const out = rows.map((r, n) => {
+    const v = body.slice(r.end, (rows[n + 1]?.i ?? body.length)).replace(/\bSECN I+\s*$/, '').replace(/=$/, '').trim();
+    return { key: r.k, label: GAMET_KEYS.find(([k]) => k === r.k)?.[1] || r.k, text: gametWords(v) };
+  });
+  return secs.length ? out : [];
+}
+function gametWords(v) {
+  let s = v;
+  // "1000FT 350/06KT PS02": height, wind and temperature (PS = plus, MS = minus, a lone 0 = zero)
+  s = s.replace(/(\d{3,5})FT (\d{3})\/(\d{2,3})KT (?:(PS|MS)(\d{2})|0{1,2})/g, (_, h, dir, spd, sg, t) => `${(+h).toLocaleString('tr-TR')} ft: ${dir}° ${+spd} kt, ${sg ? (sg === 'PS' ? '+' : '−') + +t : '0'}°C;`);
+  s = s.replace(/(\d{3,5})\/(\d{3,5})FT/g, (_, a, b) => `${(+a).toLocaleString('tr-TR')}–${(+b).toLocaleString('tr-TR')} ft`).replace(/(\d{3,5})FT/g, (_, a) => `${(+a).toLocaleString('tr-TR')} ft`);
+  s = s.replace(/\b(N|NE|E|SE|S|SW|W|NW) OF (LINE )?([A-Z]{0,4}\d*(?:\.\d+)?[A-Z0-9]*)/g, (_, d, line, ref) => `${line ? `${ref} hattının ` : `${ref} noktasının `}${GAMET_DIR[d]}`);
+  s = s.replace(/\bFL(\d{3})\b/g, (_, f) => `FL${f} (${(+f * 100).toLocaleString('tr-TR')} ft)`).replace(/\bFL(\d{3})\/(\d{3})\b/g, 'FL$1–$2');
+  s = s.replace(/\bT(\d{2})\b/g, 'sıcaklık $1°C,').replace(/\b(\d{2})H\b/g, '$1 saatlik').replace(/(\d)M\b/g, '$1 m');
+  for (const [re, tr] of GAMET_WORDS) s = s.replace(re, tr);
+  return s.replace(/\s+/g, ' ').replace(/ :/g, ':').trim();
+}
+
 export function nearest(list, from, n = 8, maxKm = 250) {
   return list.filter((s) => s.id !== from.id && s.lat != null && s.lon != null)
     .map((s) => ({ ...s, km: distKm(from, s), brg: bearingDeg(from, s) }))
