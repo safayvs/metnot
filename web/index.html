@@ -650,6 +650,9 @@
       #rprint pre { white-space: pre-wrap; word-break: break-word; margin: 0; font: 11.5px/1.45 ui-monospace, Menlo, Consolas, monospace; }
       #rprint .pr-stop { break-inside: avoid; } #rprint .pr-foot { margin-top: 14px; color: #555; font-size: 11px; }
     }
+    .btn[hidden], .icon-btn[hidden] { display: none; }
+    .chip-x { display: inline-flex; align-items: stretch; max-width: 100%; } .chip-x .chip { border-top-right-radius: 0; border-bottom-right-radius: 0; border-right: 0; }
+    .chip-del { min-height: 36px; width: 34px; border: 1px solid var(--line2); border-radius: 0 999px 999px 0; background: linear-gradient(180deg, var(--card2), var(--card)); color: var(--fg3); font-size: 12px; cursor: pointer; -webkit-appearance: none; touch-action: manipulation; } .chip-del:active { color: var(--ifr); }
     .route-grid { grid-template-columns: repeat(auto-fill, minmax(min(100%, 290px), 1fr)); align-items: stretch; }
     .route-card { gap: 6px; min-height: 176px; padding: 14px 14px 12px; }
     .route-card .fav-foot { margin-top: auto; }

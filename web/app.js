@@ -1105,7 +1105,7 @@ function rememberRoute(v, patch = {}) {
 const watchIds = () => [...new Set([...favs, ...loadRoutes().filter((r) => r.watch).flatMap((r) => [r.dep, ...(r.via || []), r.dst, r.alt].filter(Boolean))])].slice(0, 30);
 const routeChips = () => {
   const l = loadRoutes();
-  return l.length ? html`<div class="chips route-chips">${l.map((r) => html`<button type="button" class="chip" data-action="route-load" data-r="${routeKey(r)}">${r.watch ? '🔔 ' : r.saved ? '★ ' : ''}${r.dep} → ${(r.via || []).map((x) => `${x} → `).join('')}${r.dst}${r.alt ? ` (${r.alt})` : ''}</button>`)}</div>` : '';
+  return l.length ? html`<div class="chips route-chips">${l.map((r) => html`<span class="chip-x"><button type="button" class="chip" data-action="route-load" data-r="${routeKey(r)}">${r.watch ? '🔔 ' : r.saved ? '★ ' : ''}${r.dep} → ${(r.via || []).map((x) => `${x} → `).join('')}${r.dst}${r.alt ? ` (${r.alt})` : ''}</button><button type="button" class="chip-del" data-action="route-del" data-r="${routeKey(r)}" aria-label="Rotayı sil">✕</button></span>`)}</div>` : '';
 };
 let curRoute = null;
 let routeTimes = { etd: '', eta: '' }; // kept so a refresh does not forget the flight times
@@ -1113,13 +1113,14 @@ const routeBtns = () => {
   const r = curRoute && loadRoutes().find((x) => sameRoute(x, curRoute));
   return html`<button class="btn ghost sm" data-action="route-save" aria-pressed="${!!r?.saved}">${r?.saved ? '★ Kayıtlı' : '☆ Kaydet'}</button>
     <button class="btn ghost sm" data-action="route-watch" aria-pressed="${!!r?.watch}">${r?.watch ? '🔔 Bildirim açık' : '🔕 Bildirim al'}</button>
-    <button class="btn ghost sm" data-action="route-print">Yazdır / PDF</button>`;
+    <button class="btn ghost sm" data-action="route-print">Yazdır / PDF</button>
+    <button class="btn ghost sm" data-action="route-clear">Temizle</button>`;
 };
 
 async function renderRoute(arg) {
   setTitle(tt('Rota'));
   await catalogReady;
-  const saved = parseRouteKey(arg) || store.get('metnot.route', { dep: '', dst: '', alt: '' });
+  const saved = parseRouteKey(arg) || { dep: '', dst: '', alt: '' }; // opening the tab starts empty; the last routes are one tap away as chips
   const icaoField = (k, l, opt) => html`<label class="pref"><span>${l}${opt ? ' (isteğe bağlı)' : ''}</span>
     <input name="${k}" list="icaos" maxlength="4" placeholder="ICAO" value="${saved[k] || ''}" ${opt ? '' : raw('required')} style="text-transform:uppercase" spellcheck="false" autocapitalize="characters"></label>`;
   view.innerHTML = val(html`
@@ -1150,7 +1151,6 @@ async function renderRoute(arg) {
     if (f.gs && (gs < 40 || gs > 700)) return toast('Yer hızı 40–700 kt arasında olmalı', null, 'warn');
     if (via.length) v.via = via;
     if (gs) v.gs = gs;
-    store.set('metnot.route', v);
     curRoute = v;
     routeTimes = { etd: f.etd || '', eta: f.eta || '' };
     rememberRoute(v);
@@ -1485,6 +1485,11 @@ document.addEventListener('click', async (e) => {
   } else if (action === 'refresh') route();
   else if (action === 'catwhy') { e.preventDefault(); showWhy(id, el.dataset.m); }
   else if (action === 'why-x') closeWhy();
+  else if (action === 'route-del') {
+    store.set(ROUTES, loadRoutes().filter((r) => routeKey(r) !== el.dataset.r));
+    $('#rchips').innerHTML = val(routeChips()); const b = $('.route-btns'); if (b) b.innerHTML = val(routeBtns());
+    syncPush(); toast('Rota silindi');
+  } else if (action === 'route-clear') { curRoute = null; routeTimes = { etd: '', eta: '' }; if (location.hash === '#/route') renderRoute(''); else location.hash = '#/route'; }
   else if (action === 'route-print') { if ($('#rprint')) window.print(); else toast('Önce brifing alın', null, 'warn'); }
   else if (action === 'hz') { const x = $('#hzx'), on = el.getAttribute('aria-expanded') === 'true'; document.querySelectorAll('.hz-chip[aria-expanded]').forEach((c) => c.setAttribute('aria-expanded', 'false')); if (on) x.hidden = true; else { el.setAttribute('aria-expanded', 'true'); x.className = `hz-x ${el.classList.contains('bad') ? 'bad' : 'warn'}`; x.textContent = el.dataset.why; x.hidden = false; } }
   else if (action === 'route-load') { const r = parseRouteKey(el.dataset.r); if (r) { routeTimes = { etd: '', eta: '' }; const h = `#/route/${routeKey(r)}`; if (location.hash === h) renderRoute(routeKey(r)); else location.hash = h; } }

@@ -1,6 +1,6 @@
 // App shell offline cache. API data is not cached here: the app keeps the last response itself
 // so it can mark it as stale.
-const CACHE = 'metnot-v44';
+const CACHE = 'metnot-v45';
 const SHELL = ['/', '/app.js', '/wx.js', '/tpl.js', '/charts.js', '/mapkit.js', '/routemap.js', '/i18n.js', '/stations.json', '/fonts/InterVariable.woff2', '/manifest.webmanifest', '/icon.svg', '/icon-192.png', '/icon-512.png', '/icon-maskable-512.png', '/apple-touch-icon.png', '/favicon-32.png', '/tr-iller.js'];
 
 // skipWaiting + claim: a new worker (e.g. one that can show push notifications) takes over at once, not after every window is closed.
@@ -32,6 +32,7 @@ self.addEventListener('push', (e) => e.waitUntil((async () => {
     const r = await fetch('/api/push/pending', { method: 'POST', body: JSON.stringify({ endpoint: sub.endpoint }) });
     items = (await r.json()).items || [];
   } catch { /* offline: fall through to the generic message */ }
+  items = [...new Map(items.map((i) => [i.id, i])).values()]; // newest per aerodrome
   if (!items.length) items = [{ id: 'x', title: 'metnot', body: 'Favori meydanlarında yeni gözlem var.' }];
   await Promise.all(items.map((i) => self.registration.showNotification(i.title, {
     body: i.body, icon: '/icon-192.png', badge: '/favicon-32.png', tag: `metar-${i.id}`, data: { url: i.id === 'x' ? '/' : `/#/ap/${i.id}` },

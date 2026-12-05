@@ -145,7 +145,7 @@ export async function pushRoute(req, env, url) {
   if (route === '/api/push/pending') {
     const s = await env.SUBS.get(name, 'json');
     if (!s?.pending?.length) return json({ items: [] });
-    const items = s.pending;
+    const items = [...new Map(s.pending.map((i) => [i.id, i])).values()]; // one per aerodrome, the newest: a phone that slept must not show the stale METAR next to the fresh one
     s.pending = [];
     await env.SUBS.put(name, JSON.stringify(s), { expirationTtl: TTL });
     return json({ items });
