@@ -354,3 +354,13 @@ test('stations.json: civil, military, joint and closed aerodromes are classified
   assert.ok(by.LTAF.closed && by.LTBA.closed !== true);
   assert.ok(list.every((s) => [s.mil, s.joint, s.closed].filter(Boolean).length <= 1)); // never two at once
 });
+
+test('sigmets: an area touching the Turkey map view is kept, a far-away one is not', async () => {
+  const { touchesView } = await import('../worker/sources.js');
+  const box = (la, lo) => [{ lat: la, lon: lo }, { lat: la + 2, lon: lo }, { lat: la + 2, lon: lo + 2 }, { lat: la, lon: lo + 2 }];
+  assert.ok(touchesView(box(38, 30))); // inside
+  assert.ok(touchesView(box(31, 21))); // area reaching the corner of the view
+  assert.ok(touchesView(box(36, 22)) === true);
+  assert.ok(!touchesView(box(50, 5))); // western Europe
+  assert.ok(!touchesView([]));
+});

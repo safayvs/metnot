@@ -105,6 +105,7 @@ const catBadge = (c, big, old) => html`<span class="cat ${c || 'NA'} ${big ? 'bi
 // civ | mil | joint | closed — one word per aerodrome, used by the filters, the map and the badges.
 const useOf = (s) => (s.closed ? 'closed' : s.mil ? 'mil' : s.joint ? 'joint' : 'civ');
 const USES = [['all', 'Tümü'], ['civ', 'Sivil'], ['mil', 'Askeri'], ['joint', 'Ortak']];
+const foreignBadge = (id) => (id && !id.startsWith('LT') ? html`<span class="tag foreign" title="Türkiye dışı meydan">${tt('Yabancı')}</span>` : '');
 const milBadge = (s) => (s?.mil ? html`<span class="tag mil" title="Askeri meydan">${ic.shield}Askeri</span>`
   : s?.joint ? html`<span class="tag mil" title="Sivil havalimanı; aynı alanda askeri üs de var">${ic.shield}Ortak</span>`
   : s?.closed ? html`<span class="tag" title="Hizmet dışı">Kapalı</span>` : '');
@@ -394,7 +395,7 @@ async function renderDetail(id) {
 
     <section class="hero card">
       <div class="hero-top">
-        <div class="hero-id"><h1>${id}</h1>${info?.iata ? html`<span class="tag">${info.iata}</span>` : ''}${milBadge(info)}</div>
+        <div class="hero-id"><h1>${id}</h1>${info?.iata ? html`<span class="tag">${info.iata}</span>` : ''}${milBadge(info)}${foreignBadge(id)}</div>
         <div class="hero-act">${catBadge(d && categoryOf(d), true, min > STALE_MIN)}${favBtn(id, true)}</div>
       </div>
       <div class="hero-main">
@@ -407,6 +408,7 @@ async function renderDetail(id) {
       </div>
     </section>
 
+    ${!id.startsWith('LT') ? html`<div class="foreign-note">${ic.info}<span>${tt('Yabancı meydan — rapor NOAA AWC’den gelir; saatler UTC (Z).')}</span></div>` : ''}
     <div id="sigslot"></div>
     <div id="altslot"></div>
     ${!wx ? html`<div class="empty err">${ic.warn}<p>Veri alınamadı.</p></div>`
@@ -713,7 +715,7 @@ async function renderList() {
   const paint = (paintList = () => {
     const q = norm($('#lf').value.trim());
     const rows = list.filter((s) => (listKind === 'all' || useOf(s) === listKind) && (!q || norm(`${s.id} ${s.iata || ''} ${s.name} ${s.site}`).includes(q)));
-    $('#aplist').innerHTML = val(rows.map((s) => html`<li><a href="#/ap/${s.id}"><span class="icao">${s.id}</span><span class="ap-name">${s.name}<small>${s.site}</small></span>${milBadge(s)}<span class="muted small">${s.elev?.toLocaleString('tr-TR')} ft</span></a>${favBtn(s.id)}</li>`));
+    $('#aplist').innerHTML = val(rows.map((s) => html`<li><a href="#/ap/${s.id}"><span class="icao">${s.id}</span><span class="ap-name">${s.name}<small>${s.site}</small></span>${milBadge(s)}${foreignBadge(s.id)}<span class="muted small">${s.elev?.toLocaleString('tr-TR')} ft</span></a>${favBtn(s.id)}</li>`));
   });
   $('#lf').addEventListener('input', paint);
   paint();
@@ -786,7 +788,7 @@ function loadSigmets() {
   return sigmetMemo.p;
 }
 
-const sigmetItem = (g) => html`<li class="sig">
+const sigmetItem = (g) => html`<li class="sig" id="sig-${g.id}">
   <div class="sig-top"><span class="tag bad-tag">${HAZ_TR[g.hazard] || g.hazard}</span>
     <b>${QUAL_TR[g.qualifier] || g.qualifier || ''}</b>
     <span class="muted small">${g.base != null || g.top != null ? `${flText(g.base ?? 0)} – ${flText(g.top)}` : ''}</span></div>
@@ -899,7 +901,8 @@ async function renderMap() {
       <div id="legend" class="legend"></div>
       <p class="muted small">İl sınırları sadeleştirilmiştir. Renkler son METAR’dan hesaplanır; soluk nokta 1 saatten eski rasat demektir. Yakınlaştırmak için + / − (klavyede de), iki parmak ya da Ctrl+tekerlek; kaydırmak için sürükleyin veya ok tuşlarını kullanın. Yakınlaşınca il ve meydan adları görünür.</p>
     </section>
-    <section id="mapsel" class="card"><span class="muted">Bir meydana ya da il sınırına dokunun.</span></section>`);
+    <section id="mapsel" class="card"><span class="muted">Bir meydana ya da il sınırına dokunun.</span></section>
+    <div id="maplist"></div>`);
   locateStations(list);
   $('#map .iller').insertAdjacentHTML('afterend', `<g class="ilnames" aria-hidden="true">${[...document.querySelectorAll('#map .il')].map((p, i) => { const b = p.getBBox(); return `<text class="iln" x="${(b.x + b.width / 2).toFixed(1)}" y="${(b.y + b.height / 2).toFixed(1)}">${esc(ILLER[i][0])}</text>`; }).join('')}</g>`);
   mapCtl = createZoom($('#map'), $('#mzr'));
@@ -921,7 +924,13 @@ async function renderMap() {
     mapInfo[s.id] = { d: decodeMetar(m), t, old: !t || (now - t) / 60000 > STALE_MIN, prevD: p && decodeMetar(p), prevT: p && obsDate(p, now) };
   }
   paintMap();
-  $('#sigpoly').innerHTML = sigs.map((g) => `<path class="sigarea" d="${mpath(g.coords.map(([la, lo]) => [lo, la]))}"/>`).join('');
+  $('#sigpoly').innerHTML = val(sigs.filter((g) => g.coords.length > 2).map((g) => {
+    const c = [g.coords.reduce((a, p) => a + p[0], 0) / g.coords.length, g.coords.reduce((a, p) => a + p[1], 0) / g.coords.length];
+    return html`<g class="sig" data-sid="${g.id}" data-h="${g.hazard}"><path class="sigarea" data-action="sigsel" data-sid="${g.id}" d="${raw(mpath(g.coords.map(([la, lo]) => [lo, la])))}"><title>${HAZ_TR[g.hazard] || g.hazard}</title></path>
+      <g transform="translate(${mx(c[1])} ${my(c[0])})"><g class="dz siglab" data-action="sigsel" data-sid="${g.id}"><text y="4">${g.hazard}</text></g></g></g>`;
+  }));
+  const sl = $('#maplist');
+  if (sl) sl.innerHTML = sigs.length ? val(sigmetCard(sigs, tt('Haritadaki SIGMET'))) : '';
   const failed = res.filter((r) => !r).length;
   setStatus(failed ? 'Bazı meydanlar alınamadı' : `Güncellendi ${hhmmZ(new Date())}${sigs.length ? ` · ${sigs.length} SIGMET (kesikli alan)` : ''}`, failed ? 'warn' : '');
 }
@@ -1165,6 +1174,12 @@ document.addEventListener('click', async (e) => {
       : html`<b class="mono k-${x.kind}">${grp.map((y) => y.t).join(' ')}</b> ${grp[0].gtext || grp.map((y) => y.text).join(' ')}`);
   } else if (action === 'mapsel') {
     mapSelect(id);
+  } else if (action === 'sigsel') {
+    const sid = el.dataset.sid;
+    document.querySelectorAll('#map .sig.sel').forEach((x) => x.classList.remove('sel'));
+    document.querySelector(`#map .sig[data-sid="${sid}"]`)?.classList.add('sel');
+    const li = document.getElementById(`sig-${sid}`);
+    if (li) { li.scrollIntoView({ block: 'center', behavior: 'smooth' }); li.classList.remove('flash'); void li.offsetWidth; li.classList.add('flash'); }
   } else if (action === 'mapseg') {
     $('#map').dataset.kind = el.dataset.k;
     document.querySelectorAll('[data-action="mapseg"]').forEach((x) => x.setAttribute('aria-pressed', String(x === el)));

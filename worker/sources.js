@@ -70,8 +70,16 @@ export async function airportsFromAwc(ids) {
   );
 }
 
-// Turkish FIRs (Ankara, İstanbul): active international SIGMETs from AWC.
+// Active international SIGMETs from AWC: those of the Turkish FIRs (Ankara, İstanbul) plus any other whose area
+// touches the map view (a storm over Greece or the Black Sea is on the map too).
 const TR_FIR = new Set(['LTAA', 'LTBB']);
+const VIEW = { la0: 33, la1: 44, lo0: 23, lo1: 47 };
+export function touchesView(coords) {
+  if (!coords?.length) return false;
+  const la = coords.map((c) => c.lat);
+  const lo = coords.map((c) => c.lon);
+  return Math.max(...la) >= VIEW.la0 && Math.min(...la) <= VIEW.la1 && Math.max(...lo) >= VIEW.lo0 && Math.min(...lo) <= VIEW.lo1;
+}
 export async function sigmetsFromAwc() {
   const r = await fetch('https://aviationweather.gov/api/data/isigmet?format=json', { headers: { 'User-Agent': 'metnot/0.1' } });
   if (!r.ok) throw new Error(`AWC isigmet HTTP ${r.status}`);
@@ -79,7 +87,7 @@ export async function sigmetsFromAwc() {
   const all = text.trim() ? JSON.parse(text) : [];
   const now = Date.now() / 1000;
   return all
-    .filter((s) => TR_FIR.has(s.firId) && s.validTimeTo > now)
+    .filter((s) => s.validTimeTo > now && (TR_FIR.has(s.firId) || touchesView(s.coords)))
     .map((s) => ({
       id: `${s.firId}-${s.seriesId}`, fir: s.firId, hazard: s.hazard, qualifier: s.qualifier, base: s.base, top: s.top,
       from: s.validTimeFrom, to: s.validTimeTo, dir: s.dir, spd: s.spd, chng: s.chng, raw: s.rawSigmet,
