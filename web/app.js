@@ -262,8 +262,15 @@ async function renderPano() {
   loadSigmets().then((l) => { if (l.length && $('#sigs')) $('#sigs').innerHTML = val(sigmetCard(l, 'Türkiye SIGMET')); });
   if (!favs.length) return setStatus('');
   await catalogReady;
+  const path = `/api/wx?ids=${favs.join(',')}`;
+  // Show the last answer at once (cards carry their own age), then replace it with the fresh one.
+  const old = store.get(`metnot.cache:${path}`, null);
+  if (old?.stations && Object.values(old.stations).some((x) => x.metar?.length) && $('#favs')) {
+    $('#favs').innerHTML = val(grouped(favs, (id) => favCard(id, old.stations[id], new Date())));
+    setStatus(tt('Güncelleniyor…'));
+  }
   try {
-    const { data, offline } = await api(`/api/wx?ids=${favs.join(',')}`);
+    const { data, offline } = await api(path);
     if (!$('#favs')) return; // user left the page while this loaded
     const now = new Date();
     $('#favs').innerHTML = val(grouped(favs, (id) => favCard(id, data.stations[id], now)));

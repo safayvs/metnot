@@ -20,14 +20,22 @@ function parseIds(url) {
     .sort();
 }
 
+// Fresh for `ttl` seconds; for three times that, a stale copy is served at once while a new one is fetched
+// in the background (so the first open after a quiet spell is not a wait for the slow upstream).
 async function cached(url, ctx, ttl, build) {
   const key = new Request(url);
+  const store = async () => {
+    const { body, ok } = await build();
+    const res = json(body, 200, { 'Cache-Control': ok ? `public, max-age=${ttl * 3}` : 'no-store', 'X-Fetched': String(Date.now()) });
+    if (ok) await caches.default.put(key, res.clone());
+    return res;
+  };
   const hit = await caches.default.match(key);
-  if (hit) return hit;
-  const { body, ok } = await build();
-  const res = json(body, 200, { 'Cache-Control': ok ? `public, max-age=${ttl}` : 'no-store' });
-  if (ok) ctx.waitUntil(caches.default.put(key, res.clone()));
-  return res;
+  if (hit) {
+    if (Date.now() - Number(hit.headers.get('X-Fetched') || 0) > ttl * 1000) ctx.waitUntil(store().catch(() => {}));
+    return hit;
+  }
+  return store();
 }
 
 export default {
@@ -55,7 +63,9 @@ export default {
         safe(fromAwc, ids.filter((i) => !i.startsWith('LT')), hours),
       ]);
       const stations = { ...tr, ...other };
-      return { body: { fetchedAt: new Date().toISOString(), stations }, ok: !Object.values(stations).some((s) => s.error) };
+      // An answer with no report at all is more likely a hiccup upstream than the truth: do not cache it.
+      const any = Object.values(stations).some((s) => s.metar.length || s.taf.length);
+      return { body: { fetchedAt: new Date().toISOString(), stations }, ok: any && !Object.values(stations).some((s) => s.error) };
     });
   },
   async scheduled(_event, env, ctx) { if (env.SUBS) ctx.waitUntil(runPush(env)); },

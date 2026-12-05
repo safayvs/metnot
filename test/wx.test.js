@@ -324,3 +324,15 @@ test('fromRasat: asks for at most 10 stations per request and merges the answers
     assert.ok(ids.every((id) => out[id].metar.length === 1));
   } finally { globalThis.fetch = real; }
 });
+
+test('fromRasat: an empty 200 page is retried once, and an answer with no report is not trusted', async () => {
+  const { fromRasat } = await import('../worker/sources.js');
+  const real = globalThis.fetch;
+  let n = 0;
+  globalThis.fetch = async () => new Response(++n === 1 ? '<html>nothing</html>' : 'METAR LTAD 051050Z 00000KT 9999 NOSIG<br>');
+  try {
+    const out = await fromRasat(['LTAD']);
+    assert.equal(n, 2);
+    assert.equal(out.LTAD.metar.length, 1);
+  } finally { globalThis.fetch = real; }
+});

@@ -23,7 +23,7 @@ export const EN = {
   'Yenile': 'Refresh', 'Geri al': 'Undo', 'Kapat': 'Close', 'Tümünü kaldır': 'Remove all', 'Paylaş': 'Share',
   'Meydan ara': 'Search airport', 'Meydan ara: LTAD, ESB, Eskişehir': 'Search airport: LTAD, ESB, Eskişehir',
   "Pano'daki kartlar bu sırayla gösterilir; oklarla düzenleyebilirsiniz.": 'Dashboard cards follow this order; use the arrows to reorder.',
-  'Çevrimdışı — son veri': 'Offline — last data', 'Güncellendi': 'Updated',
+  'Çevrimdışı — son veri': 'Offline — last data', 'Güncellendi': 'Updated', 'Güncelleniyor…': 'Updating…',
   'Veri alınamadı. Bağlantınızı kontrol edin.': 'Could not load data. Check your connection.', 'Bağlantı hatası': 'Connection error',
   'Kategori bilgisi alınamadı': 'Could not load categories',
   '{n} dk önce': '{n} min ago', '{h} sa {m} dk önce': '{h} h {m} min ago', '{n} gün önce': '{n} days ago',

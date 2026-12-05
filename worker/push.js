@@ -70,6 +70,20 @@ async function fetchAll(ids) {
   return data;
 }
 
+// The cron already has fresh data for every subscriber's favourites: put it where /api/wx looks, so the
+// app's first open after a quiet spell is answered from cache instead of waiting for the slow upstream.
+async function prewarm(subs, data, now) {
+  const done = new Set();
+  for (const [, s] of subs) {
+    const ids = [...new Set(s.ids)].sort();
+    const key = `${s.site}/api/wx?ids=${ids}&hours=0`;
+    if (!s.site || done.has(key) || !ids.every((i) => data[i]) || !ids.some((i) => data[i].metar.length || data[i].taf.length)) continue;
+    done.add(key);
+    const body = { fetchedAt: now.toISOString(), stations: Object.fromEntries(ids.map((i) => [i, data[i]])) };
+    await caches.default.put(new Request(key), new Response(JSON.stringify(body), { headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'public, max-age=900', 'X-Fetched': String(now.getTime()) } })).catch(() => {});
+  }
+}
+
 // Cron: every 5 minutes.
 export async function runPush(env) {
   const keys = await vapidKeys(env);
@@ -82,6 +96,7 @@ export async function runPush(env) {
   await env.SUBS.put('run', JSON.stringify({ t: now.toISOString(), subs: subs.length, ids: ids.length })); // when the cron last ran
   if (!ids.length) return;
   const data = await fetchAll(ids);
+  await prewarm(subs, data, now);
   for (const [name, s] of subs) {
     const { last, items } = diffSub(s, data, now);
     if (JSON.stringify(last) === JSON.stringify(s.last)) continue;

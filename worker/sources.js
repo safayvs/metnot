@@ -31,9 +31,13 @@ export async function fromRasat(ids, hours = 0) {
   for (let i = 0; i < ids.length; i += RASAT_CHUNK) chunks.push(ids.slice(i, i + RASAT_CHUNK));
   const parts = await Promise.all(chunks.map(async (part) => {
     const q = part.map((i) => `stations=${i}`).join('&');
-    const r = await fetch(`${RASAT}?${q}&obsType=1&obsType=2&hours=${hours}`, { headers: UA });
-    if (!r.ok) throw new Error(`RASAT ${r.status}`);
-    return parseRasat(await r.text(), part);
+    // RASAT sometimes answers 200 with an empty page (or very slowly): try twice before believing "no reports".
+    for (let attempt = 0; ; attempt++) {
+      const r = await fetch(`${RASAT}?${q}&obsType=1&obsType=2&hours=${hours}`, { headers: UA, signal: AbortSignal.timeout(9000) }).catch((e) => { if (attempt) throw e; return null; });
+      if (r && !r.ok && attempt) throw new Error(`RASAT ${r.status}`);
+      const out = r?.ok ? parseRasat(await r.text(), part) : null;
+      if (out && (Object.values(out).some((s) => s.metar.length || s.taf.length) || attempt)) return out;
+    }
   }));
   return Object.assign({}, ...parts);
 }
