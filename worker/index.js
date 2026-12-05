@@ -1,7 +1,10 @@
 import { pushRoute, runPush } from './push.js';
+import { inReportWindow } from '../web/wx.js';
 import { fromRasat, fromAwc, airportsFromAwc, sigmetsFromAwc, gametFromRasat, GAMET_ISSUERS } from './sources.js';
 
-const TTL = 300; // seconds; also keeps load on MGM low: one upstream hit per id-set per 5 min
+// Seconds a cached answer counts as fresh: one upstream hit per id-set per 5 min keeps load on MGM low, but around the
+// :20/:50 report times (see inReportWindow) it is 1 min so a new METAR shows up within a minute of its release.
+const ttlNow = () => (inReportWindow() ? 60 : 300);
 const MAX_IDS = 20;
 
 const json = (body, status = 200, headers = {}) =>
@@ -45,7 +48,7 @@ export default {
     const route = url.pathname;
     if (route.startsWith('/api/push/')) return pushRoute(req, env, url);
     if (route === '/api/sigmet') {
-      return cached(`${url.origin}/api/sigmet`, ctx, TTL, async () => ({ body: { fetchedAt: new Date().toISOString(), sigmets: await sigmetsFromAwc() }, ok: true }));
+      return cached(`${url.origin}/api/sigmet`, ctx, 300, async () => ({ body: { fetchedAt: new Date().toISOString(), sigmets: await sigmetsFromAwc() }, ok: true }));
     }
     if (route === '/api/gamet') {
       const lt = ids.length ? ids.filter((i) => i.startsWith('LT')).slice(0, 10) : GAMET_ISSUERS; // no ids: every issuer
@@ -62,7 +65,7 @@ export default {
     }
 
     const hours = Math.min(Math.max(parseInt(url.searchParams.get('hours')) || 0, 0), 24);
-    return cached(`${url.origin}/api/wx?ids=${ids}&hours=${hours}`, ctx, TTL, async () => {
+    return cached(`${url.origin}/api/wx?ids=${ids}&hours=${hours}`, ctx, ttlNow(), async () => {
       const [tr, other] = await Promise.all([
         safe(fromRasat, ids.filter((i) => i.startsWith('LT')), hours),
         safe(fromAwc, ids.filter((i) => !i.startsWith('LT')), hours),
@@ -73,5 +76,9 @@ export default {
       return { body: { fetchedAt: new Date().toISOString(), stations }, ok: any && !Object.values(stations).some((s) => s.error) };
     });
   },
-  async scheduled(_event, env, ctx) { if (env.SUBS) ctx.waitUntil(runPush(env)); },
+  // Cron runs every minute; outside the report windows only every 5th minute does the work.
+  async scheduled(event, env, ctx) {
+    const at = new Date(event.scheduledTime);
+    if (env.SUBS && (inReportWindow(at) || at.getUTCMinutes() % 5 === 0)) ctx.waitUntil(runPush(env));
+  },
 };

@@ -90,6 +90,10 @@ export function categoryOf(d) {
   return 'VFR';
 }
 
+// METAR comes out at :20 and :50 UTC - never earlier, but sometimes up to ~6 min late - and a SPECI can come any time.
+// Around those minutes data is fetched more often (worker cache, cron and the open app all use this).
+export const inReportWindow = (d = new Date()) => { const m = d.getUTCMinutes(); return (m >= 20 && m <= 34) || m >= 50 || m <= 4; };
+
 // Why a report got its category: the visibility and the ceiling are each rated, the worse one decides.
 const CAT_RULE = {
   VFR: 'VFR: tavan 3.000 ft’in üstünde ve görüş 5 mil’den (8 km) fazla.',

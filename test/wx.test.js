@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {
   obsDate, flightCategory, latest, decodeMetar, decodeTaf, decodeRemarks, windComponents,
   runwayEnds, sunTimes, humidity, densityAltitude, wxText, explainTokens, summaryTR, hazards, lowestBase, ceiling, freezingLevel, tafDate, tafAt, compareTaf, inPoly,
-  categoryWhy, explainGamet,
+  categoryWhy, explainGamet, inReportWindow,
 } from '../web/wx.js';
 import { parseRasat, parseGamet } from '../worker/sources.js';
 
@@ -393,4 +393,10 @@ test('explainGamet: fields are labelled and temperatures decoded', () => {
   assert.match(get('WIND/T'), /5\.000 ft: 330° 19 kt, −4°C/);
   assert.match(get('WIND/T'), /7\.000 ft: 060° 11 kt, 0°C/);
   assert.equal(get('VA'), 'yok');
+});
+
+test('inReportWindow: :20-:34 and :50-:04 UTC are fetched often, the rest of the hour is not', () => {
+  const at = (m) => new Date(Date.UTC(2026, 11, 5, 12, m));
+  for (const m of [20, 26, 34, 50, 56, 59, 0, 4]) assert.equal(inReportWindow(at(m)), true, `minute ${m}`);
+  for (const m of [5, 10, 19, 35, 45, 49]) assert.equal(inReportWindow(at(m)), false, `minute ${m}`);
 });

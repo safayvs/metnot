@@ -2,7 +2,7 @@ import {
   obsDate, latest, sortByTime, decodeMetar, decodeTaf, categoryOf, ceiling, humidity,
   windComponents, runwayEnds, sunTimes, wxText, windText, visText, COVER_TR, cloudTypeText, TREND_TR,
   explainTokens, summaryTR, hazards, lowestBase, octas, tafAt, compareTaf, inPoly, units, spdText, altText, pressText,
-  CLS, LAYER_FN, breaches as breachesOf, nearest, dirTR, alertState, alertMsgs, NOTIF_DEFAULT, explainGamet, categoryWhy,
+  CLS, LAYER_FN, breaches as breachesOf, nearest, dirTR, alertState, alertMsgs, NOTIF_DEFAULT, explainGamet, categoryWhy, inReportWindow,
 } from './wx.js';
 import { t as tt, getLang, setLang, translateStatic } from './i18n.js';
 import { ILLER } from './tr-iller.js';
@@ -792,7 +792,7 @@ function renderInfo() {
         row(tt('Yan rüzgâr limiti (kt)'), html`<input type="number" min="1" max="60" inputmode="numeric" data-pref="xw" value="${settings.xw}" aria-label="${tt('Yan rüzgâr limiti (kt)')}">`),
       ], tt('Boş bırakılan eşik kapalıdır. Eşik aşılınca kartta işaret çıkar; bildirim açıksa haber verilir.'))}
       ${group(tt('Veri'), [
-        row(tt('5 dakikada bir otomatik yenile'), tgl('auto', settings.autoRefresh)),
+        row(tt('Otomatik yenile (rapor saatlerinde dakikada bir)'), tgl('auto', settings.autoRefresh)),
         html`<button class="ios-r danger" data-action="clear-favs">${tt('Favorileri temizle')}</button>`,
       ])}
       ${group(tt('Hakkında'), [
@@ -801,7 +801,7 @@ function renderInfo() {
         ['SIGMET', 'NOAA AWC uluslararası SIGMET (LTAA / LTBB FIR)'],
         [tt('Güneş'), 'Cihazda hesaplanır (NOAA güneş denklemi)'],
       ].map(([k, v]) => row(html`<b class="mono">${k}</b>`, '', tt(v))),
-        `${tt('Veriler 5 dakika önbellekte tutulur. Çevrimdışıyken son alınan veri gösterilir ve bu açıkça belirtilir.')} ${tt("Bilgilendirme amaçlıdır; operasyonel kullanım için değildir. Resmi meteoroloji brifingi, AIP veya NOTAM'ın yerini tutmaz.")}`)}
+        `${tt('Veriler 5 dakika (rapor saatlerinde 1 dakika) önbellekte tutulur. Çevrimdışıyken son alınan veri gösterilir ve bu açıkça belirtilir.')} ${tt("Bilgilendirme amaçlıdır; operasyonel kullanım için değildir. Resmi meteoroloji brifingi, AIP veya NOTAM'ın yerini tutmaz.")}`)}
     </div>`);
   setStatus('');
 }
@@ -1359,10 +1359,17 @@ addEventListener('online', () => { net(); route(); });
 addEventListener('offline', net);
 net();
 
+// Auto refresh: every 5 min, every minute around the :20/:50 report times. The page stays where the reader scrolled it.
+let lastAuto = Date.now();
 setInterval(() => {
   const r = location.hash.split('/')[1] || '';
-  if (settings.autoRefresh && document.visibilityState === 'visible' && (r === '' || r === 'ap')) route();
-}, 5 * 60 * 1000);
+  if (!settings.autoRefresh || document.visibilityState !== 'visible' || !(r === '' || r === 'ap')) return;
+  if (Date.now() - lastAuto < (inReportWindow() ? 60 : 300) * 1000 - 2000) return;
+  lastAuto = Date.now();
+  const y = scrollY;
+  route();
+  for (const ms of [500, 1500, 3500]) setTimeout(() => { if (Math.abs(scrollY - y) > 4 && scrollY < 40) scrollTo(0, y); }, ms);
+}, 15000);
 
 // A tapped notification asks the open app to go to a page.
 navigator.serviceWorker?.addEventListener('message', (e) => {
