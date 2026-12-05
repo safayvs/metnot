@@ -90,9 +90,9 @@ export function categoryOf(d) {
   return 'VFR';
 }
 
-// METAR comes out at :20 and :50 UTC - never earlier, but sometimes up to ~6 min late - and a SPECI can come any time.
+// METAR comes out at :20 and :50 UTC - never earlier, but seen up to ~15 min late - and a SPECI can come any time.
 // Around those minutes data is fetched more often (worker cache, cron and the open app all use this).
-export const inReportWindow = (d = new Date()) => { const m = d.getUTCMinutes(); return (m >= 20 && m <= 34) || m >= 50 || m <= 4; };
+export const inReportWindow = (d = new Date()) => { const m = d.getUTCMinutes(); return (m >= 20 && m <= 44) || m >= 50 || m <= 14; };
 
 // Why a report got its category: the visibility and the ceiling are each rated, the worse one decides.
 const CAT_RULE = {
@@ -118,7 +118,14 @@ export function categoryWhy(d) {
     const other = vc === cat ? [cc, ceilTxt] : [vc, visTxt];
     if (other[0] !== cat) why.push(`Diğer etken (${other[1]}) daha iyi: ${other[0]}.`);
   }
-  return { cat, why, rule: CAT_RULE[cat] };
+  // The four classes are FAA/NOAA's; ICAO itself only knows VMC/IMC. Its aerodrome VFR limits (Annex 2): ceiling >= 450 m (1.500 ft) and ground visibility >= 5 km.
+  const icaoOk = (ceil == null || ceil >= 1500) && (vis == null || vis >= 5000);
+  const note = [
+    'Tavan, en alçak BKN/OVC/VV katmanının tabanıdır (yerden yükseklik); FEW/SCT katmanlar tavan sayılmaz.',
+    'VFR / MVFR / IFR / LIFR sınıfları ICAO’nun değil FAA/NOAA’nın ölçütüdür; ICAO yalnızca VMC ve IMC ayrımını kullanır.',
+    `ICAO (Annex 2) ölçüsüyle meydanda görerek uçuş için tavan en az 1.500 ft (450 m) ve görüş en az 5 km olmalı: bu rapor ${icaoOk ? 'bu sınırı karşılıyor' : 'bu sınırı karşılamıyor'}.`,
+  ];
+  return { cat, why, rule: CAT_RULE[cat], note };
 }
 
 // FAA flight category from the main body (trend and remarks ignored).
@@ -392,7 +399,7 @@ export function summaryTR(d) {
     if (d.clouds.some((c) => c.cover === 'NSC')) out.push('Önemli bir bulut yok.');
     if (d.clouds.some((c) => c.cover === 'NCD')) out.push('Bulut tespit edilmedi.');
     const ceil = ceiling(d);
-    if (ceil != null) out.push(`Bulut tavanı ${fmtN(ceil)} ft.`);
+    if (ceil != null) out.push(`Tavan ${fmtN(ceil)} ft (en alçak parçalı veya kapalı bulutun tabanı).`);
     else if (layers.length) out.push('Tavan oluşturan (BKN/OVC) bulut yok.');
   }
   if (recent.length) out.push(`Son bir saat içinde ${lowerTR(list(recent.map((w) => wxText(w.slice(2)))))} görüldü.`);
@@ -453,7 +460,7 @@ export function explainTokens(raw) {
       if (/NSC|NCD|SKC|CLR/.test(c.cover)) return e('cloud', `${COVER_TR[c.cover]}.`);
       if (c.cover === 'VV') return e('cloud', `Gökyüzü görünmüyor; dikey görüş ${c.ft != null ? `${fmtN(c.ft)} ft` : 'ölçülemedi'}. Bu değer tavan sayılır.`);
       const base = c.ft != null ? `bulut tabanı ${fmtN(c.ft)} ft (${fmtN(Math.round(c.ft * 0.3048))} m)` : 'bulut tabanı ölçülemedi';
-      const type = c.type ? ` ${cloudTypeText(c.type)} (${CLOUD_NOTE[c.type] || 'bulut türü'}).` : '';
+      const type = c.type ? ` ${cloudTypeText(c.type)}${CLOUD_NOTE[c.type] ? ` (${CLOUD_NOTE[c.type]})` : ''}.` : '';
       const ceil = /BKN|OVC/.test(c.cover) ? ' Bu katman tavan oluşturur.' : '';
       return e('cloud', `${c.cover}: ${OKTA[c.cover]} bulut${c.cover === 'OVC' ? ' (gökyüzü tamamen kapalı)' : ''}, ${base}.${type}${ceil}`);
     }
@@ -594,46 +601,150 @@ export function bearingDeg(a, b) {
 }
 export const dirTR = (deg) => ['kuzey', 'kuzeydoğu', 'doğu', 'güneydoğu', 'güney', 'güneybatı', 'batı', 'kuzeybatı'][Math.round(deg / 45) % 8];
 // The n closest stations (with coordinates) within maxKm of `from`, nearest first.
-// GAMET: break the raw text into its labelled fields and put each in plain Turkish.
-const GAMET_KEYS = [
-  ['SFC WIND', 'Yüzey rüzgârı'], ['SFC VIS', 'Yüzey görüşü'], ['SIGWX', 'Önemli hava olayları'], ['SIG CLD', 'Önemli bulutlar'],
-  ['MT OBSC', 'Dağ örtülmesi'], ['ICE', 'Buzlanma'], ['TURB', 'Türbülans'], ['SIGMET APPLICABLE', 'Geçerli SIGMET'], ['HAZARDOUS WX', 'Tehlikeli hava olayları'],
-  ['PSYS', 'Basınç sistemleri'], ['WIND/T', 'Yüksekte rüzgâr ve sıcaklık'], ['CLD', 'Bulutlar'], ['FZLVL', 'Donma seviyesi'], ['MNM QNH', 'En düşük QNH'],
-  ['SEA', 'Deniz'], ['VA', 'Volkanik kül'],
+// GAMET (ICAO Annex 3, App. 5): low-level area forecast. Section I = weather phenomena that matter for flying below FL150,
+// Section II = the general picture (pressure systems, winds, cloud, freezing level...). Every field is turned into short
+// plain-Turkish bullet points; cloud heights are always "taban" (base) and "tepe" (top), above ground (AGL).
+const G_SEC1 = [['SFC WIND', 'Yüzey rüzgârı'], ['SFC VIS', 'Yüzey görüşü'], ['SIGWX', 'Önemli hava olayları'], ['SIG CLD', 'Önemli bulutlar'],
+  ['MT OBSC', 'Dağ örtülmesi'], ['ICE', 'Buzlanma'], ['TURB', 'Türbülans'], ['SIGMET APPLICABLE', 'Geçerli SIGMET'], ['HAZARDOUS WX', 'Tehlikeli hava olayları']];
+const G_SEC2 = [['PSYS', 'Basınç sistemleri'], ['WIND/T', 'Yüksekte rüzgâr ve sıcaklık'], ['CLD', 'Bulutlar'], ['FZLVL', 'Donma seviyesi (0 °C)'],
+  ['MNM QNH', 'En düşük QNH'], ['SEA', 'Deniz'], ['VA', 'Volkanik kül']];
+const G_LABEL = Object.fromEntries([...G_SEC1, ...G_SEC2]);
+
+const G_DIR = { N: 'kuzeyinde', NE: 'kuzeydoğusunda', E: 'doğusunda', SE: 'güneydoğusunda', S: 'güneyinde', SW: 'güneybatısında', W: 'batısında', NW: 'kuzeybatısında' };
+const G_DIR_TO = { N: 'kuzeye', NE: 'kuzeydoğuya', E: 'doğuya', SE: 'güneydoğuya', S: 'güneye', SW: 'güneybatıya', W: 'batıya', NW: 'kuzeybatıya' };
+const G_WX = [
+  ['TSRA', 'gök gürültülü sağanak'], ['SHRA', 'sağanak yağmur'], ['SHSN', 'kar sağanağı'], ['FZRA', 'dondurucu yağmur'], ['FZDZ', 'dondurucu çise'],
+  ['RASN', 'karla karışık yağmur'], ['SNRA', 'karla karışık yağmur'], ['BCFG', 'parçalı sis'], ['RA', 'yağmur'], ['SN', 'kar'], ['DZ', 'çise'], ['GR', 'dolu'], ['GS', 'küçük dolu'],
+  ['FG', 'sis'], ['BR', 'pus'], ['HZ', 'kuru pus'], ['FU', 'duman'], ['DU', 'toz'], ['SQ', 'bora (ani kuvvetli rüzgâr)'], ['TS', 'oraj'],
 ];
-const GAMET_WORDS = [
-  [/\bNIL\b/g, 'yok'], [/\bLCA\b/g, 'yer yer'], [/\bOCNL\b/g, 'ara sıra'], [/\bFBL\b/g, 'hafif'], [/\bMOD\b/g, 'orta'], [/\bSEV\b/g, 'şiddetli'],
-  [/\bABV\b/g, 'üzerinde'], [/\bBLW\b/g, 'altında'], [/\bSFC\b/g, 'yüzey'], [/\bAND\b/g, 've'], [/\bTSRA\b/g, 'gök gürültülü sağanak'], [/\bSHRA\b/g, 'sağanak yağmur'],
-  [/\bSHSN\b/g, 'kar sağanağı'], [/\bRASN\b/g, 'karla karışık yağmur'], [/\bSNRA\b/g, 'karla karışık yağmur'], [/\bRA\b/g, 'yağmur'], [/\bSN\b/g, 'kar'], [/\bDZ\b/g, 'çise'],
-  [/\bBCFG\b/g, 'parçalı sis'], [/\bFG\b/g, 'sis'], [/\bBR\b/g, 'pus'], [/\bHZ\b/g, 'hafif sis'], [/\bTS\b/g, 'oraj'], [/\bFZRA\b/g, 'dondurucu yağmur'],
-  [/\bSTNR\b/g, 'durağan'], [/\bNC\b/g, 'değişmiyor'], [/\bWKN\b/g, 'zayıflıyor'], [/\bINTSF\b/g, 'şiddetleniyor'], [/\bMOV\b/g, 'hareket'],
-  [/\bFEW\b/g, 'az'], [/\bSCT\b/g, 'dağınık'], [/\bBKN\b/g, 'parçalı'], [/\bOVC\b/g, 'kapalı'], [/\bCB\b/g, 'kümülonimbüs'], [/\bTCU\b/g, 'kule kümülüs'],
-  [/\bCU\b/g, 'kümülüs'], [/\bSC\b/g, 'stratokümülüs'], [/\bAC\b/g, 'altokümülüs'], [/\bAS\b/g, 'altostratus'], [/\bST\b/g, 'stratus'], [/\bNS\b/g, 'nimbostratus'],
-  [/\bHPA\b/g, 'hPa'], [/\bKT\b/g, 'kt'], [/(\d)KT\b/g, '$1 kt'], [/(\d)HPA\b/g, '$1 hPa'], [/\bHGT\b/g, 'dalga yüksekliği'], [/\bAMSL\b/g, 'deniz seviyesinden'], [/\bAGL\b/g, 'yerden'],
+const G_CLOUD = [['CB', 'kümülonimbüs'], ['TCU', 'kule kümülüs'], ['CU', 'kümülüs'], ['SC', 'stratokümülüs'], ['AC', 'altokümülüs'], ['AS', 'altostratus'], ['ST', 'stratus'], ['NS', 'nimbostratus']];
+const G_COVER = { FEW: 'az', SCT: 'dağınık', BKN: 'parçalı', OVC: 'kapalı' };
+const G_WORDS = [
+  ...G_WX, ...G_CLOUD, ['LCA', 'yer yer'], ['OCNL', 'ara sıra'], ['ISOL', 'tek tük'], ['FRQ', 'sık'], ['EMBD', 'gömülü'], ['WDSPR', 'yaygın'], ['AND', 've'],
+  ['FBL', 'hafif'], ['MOD', 'orta'], ['SEV', 'şiddetli'], ...Object.entries(G_COVER),
 ];
-const GAMET_DIR = { N: 'kuzeyi', NE: 'kuzeydoğusu', E: 'doğusu', SE: 'güneydoğusu', S: 'güneyi', SW: 'güneybatısı', W: 'batısı', NW: 'kuzeybatısı' };
-export function explainGamet(text) {
-  const body = text.replace(/^VALID \S+ \S+ /, '').replace(/^.*?FL\d+ /, '');
-  const secs = body.split(/\bSECN (?=I)/).filter(Boolean);
-  const keyRe = new RegExp(`\\b(${GAMET_KEYS.map(([k]) => k.replace(/[/ ]/g, (c) => (c === ' ' ? '\\s' : '\\/'))).join('|')})(?:\\s*\\((?:AMSL|AGL)\\))?\\s*:?`, 'g');
-  const rows = [];
-  for (const m of body.matchAll(keyRe)) rows.push({ i: m.index, end: m.index + m[0].length, k: m[1].replace(/\s+/g, ' ') });
-  const out = rows.map((r, n) => {
-    const v = body.slice(r.end, (rows[n + 1]?.i ?? body.length)).replace(/\bSECN I+\s*$/, '').replace(/=$/, '').trim();
-    return { key: r.k, label: GAMET_KEYS.find(([k]) => k === r.k)?.[1] || r.k, text: gametWords(v) };
+const gFt = (n) => (+n).toLocaleString('tr-TR');
+const gFL = (f) => `FL${f} (${gFt(+f * 100)} ft)`;
+const gCoord = (c) => {
+  let m;
+  if ((m = c.match(/^([NS])(\d{2})(\d{2})?$/)) && !(m[3] > 59)) return `${m[1]}${m[2]}°${m[3] ? `${m[3]}′` : ''} enlemi`;
+  if ((m = c.match(/^([EW])(\d{3})(\d{2})?$/)) && !(m[3] > 59)) return `${m[1]}${m[2]}°${m[3] ? `${m[3]}′` : ''} boylamı`;
+  return /^[NS]\d/.test(c) ? `${c} enlemi` : /^[EW]\d/.test(c) ? `${c} boylamı` : c;
+};
+const gCap = (s) => (s ? s[0].toLocaleUpperCase('tr-TR') + s.slice(1) : s);
+// "orta" alone reads oddly before "buzlanma": say "orta şiddette"
+const gInt = (i) => (i === 'orta' ? 'orta şiddette' : i);
+
+// Words, flight levels and coordinates inside a phrase, in reading order.
+function gPhrase(v) {
+  let s = ` ${v} `;
+  // flight levels in one pass, so a level is never converted twice
+  s = s.replace(/ (SFC\/|ABV |BLW )?FL(\d{3})(?:\/(\d{3}))? /g, (_, p, a, b) => {
+    if (b) return ` ${gFL(a)} ile ${gFL(b)} arasında `;
+    if (p === 'SFC/') return ` yüzeyden ${gFL(a)} seviyesine kadar `;
+    return p === 'ABV ' ? ` ${gFL(a)} ve üzerinde ` : p === 'BLW ' ? ` ${gFL(a)} altında ` : ` ${gFL(a)} `;
   });
-  return secs.length ? out : [];
+  s = s.replace(/\b(MOD|FBL)\/(SEV|MOD)\b/g, (_, a, b) => `${a === 'MOD' ? 'orta' : 'hafif'}–${b === 'SEV' ? 'şiddetli' : 'orta'}`);
+  // a lat/lon pair is one point; a lone lat or lon is a parallel / meridian
+  s = s.replace(/\b([NS]\d{2}(?:\d{2})?)(?: ([EW]\d{3}(?:\d{2})?))?\b/g, (_, a, b) => (b ? `${gCoord(a).replace(' enlemi', '')} ${gCoord(b).replace(' boylamı', '')} noktasında` : gCoord(a)))
+    .replace(/\b([EW]\d{3}(?:\d{2})?)\b(?!°)/g, (_, c) => gCoord(c));
+  s = s.replace(/\b(\d{2})\/(\d{2})\b/g, '$1–$2 UTC arası,');
+  for (const [k, tr] of G_WORDS) s = s.replace(new RegExp(`\\b${k}\\b`, 'g'), tr);
+  return s.replace(/\s+/g, ' ').replace(/ ,/g, ',').trim();
 }
-function gametWords(v) {
-  let s = v;
-  // "1000FT 350/06KT PS02": height, wind and temperature (PS = plus, MS = minus, a lone 0 = zero)
-  s = s.replace(/(\d{3,5})FT (\d{3})\/(\d{2,3})KT (?:(PS|MS)(\d{2})|0{1,2})/g, (_, h, dir, spd, sg, t) => `${(+h).toLocaleString('tr-TR')} ft: ${dir}° ${+spd} kt, ${sg ? (sg === 'PS' ? '+' : '−') + +t : '0'}°C;`);
-  s = s.replace(/(\d{3,5})\/(\d{3,5})FT/g, (_, a, b) => `${(+a).toLocaleString('tr-TR')}–${(+b).toLocaleString('tr-TR')} ft`).replace(/(\d{3,5})FT/g, (_, a) => `${(+a).toLocaleString('tr-TR')} ft`);
-  s = s.replace(/\b(N|NE|E|SE|S|SW|W|NW) OF (LINE )?([A-Z]{0,4}\d*(?:\.\d+)?[A-Z0-9]*)/g, (_, d, line, ref) => `${line ? `${ref} hattının ` : `${ref} noktasının `}${GAMET_DIR[d]}`);
-  s = s.replace(/\bFL(\d{3})\b/g, (_, f) => `FL${f} (${(+f * 100).toLocaleString('tr-TR')} ft)`).replace(/\bFL(\d{3})\/(\d{3})\b/g, 'FL$1–$2');
-  s = s.replace(/\bT(\d{2})\b/g, 'sıcaklık $1°C,').replace(/\b(\d{2})H\b/g, '$1 saatlik').replace(/(\d)M\b/g, '$1 m');
-  for (const [re, tr] of GAMET_WORDS) s = s.replace(re, tr);
-  return s.replace(/\s+/g, ' ').replace(/ :/g, ':').trim();
+
+// "W OF E02830 ..." : a text splits where a new area starts.
+const AREA = /(?=\b(?:N|NE|E|SE|S|SW|W|NW) OF |\b[NS]\d{2}(?:\d{2})? [EW]\d{3})/;
+function gArea(chunk) {
+  const m = chunk.match(/^(N|NE|E|SE|S|SW|W|NW) OF (LINE )?(\S+)\s*(.*)$/);
+  if (!m) { const p = chunk.match(/^([NS]\d{2}(?:\d{2})? [EW]\d{3}(?:\d{2})?)\s*(.*)$/); return p ? { area: gPhrase(p[1]), rest: p[2] } : { area: '', rest: chunk }; }
+  const ref = gCoord(m[3]);
+  const base = ref.replace(/ (enlemi|boylamı)$/, '');
+  const place = m[2] ? `${base} hattının` : /enlemi$/.test(ref) ? `${base} enleminin` : /boylamı$/.test(ref) ? `${base} boylamının` : `${ref} çevresinin`;
+  return { area: `${place} ${G_DIR[m[1]]}`, rest: m[4] };
+}
+const gNil = (v) => /^(NIL|NONE)?[=.\s]*$/.test(v);
+const gTrim = (s) => s.replace(/\s+(ve|,)\s*$/, '').trim();
+const gAreas = (v, f) => {
+  const t = v.match(/^(\d{2})\/(\d{2})\s+/); // a validity period in front: "06/10 N41 E040 3500"
+  return v.slice(t ? t[0].length : 0).split(AREA).filter(Boolean).map((ch) => { const { area, rest } = gArea(ch.trim()); return gCap(gTrim(`${t ? `${t[1]}–${t[2]} UTC arası, ` : ''}${area ? `${area}: ` : ''}${f(rest)}`)); });
+};
+
+function gHeight(h) { // "2000/5000FT" or "2000FT"
+  const m = h.match(/^(\d{3,5})(?:\/(\d{3,5}))?FT$/);
+  return m ? (m[2] ? `taban ${gFt(m[1])} ft, tepe ${gFt(m[2])} ft (yerden)` : `taban ${gFt(m[1])} ft (yerden)`) : '';
+}
+// "FEW/SCT CU,SC 2000/5000FT, SCT AC 6000/12000FT": one bullet per layer group
+function gClouds(v) {
+  return v.replace(/\/\s+/g, '/').split(/,?\s+(?=(?:ISOL |OCNL |FRQ )?(?:EMBD )?(?:FEW|SCT|BKN|OVC)\b)/).map((c) => c.replace(/[,\s]+$/, '')).filter(Boolean).map((c) => {
+    const m = c.match(/^((?:(?:ISOL|OCNL|FRQ|EMBD) )*)((?:FEW|SCT|BKN|OVC)(?:\/(?:FEW|SCT|BKN|OVC))*)\s*(.*?)\s*(\d{3,5}(?:\/\d{3,5})?FT)?$/);
+    if (!m) return gCap(gPhrase(c));
+    const types = m[3].split(/[,/\s]+/).filter(Boolean).map((t) => G_CLOUD.find(([k]) => k === t)?.[1] || t).join(', ');
+    const cover = m[2].split('/').map((x) => G_COVER[x]).join('/');
+    return gCap(`${m[1] ? `${gPhrase(m[1])} ` : ''}${cover} bulut${types ? ` (${types})` : ''}${m[4] ? ` — ${gHeight(m[4])}` : ''}`);
+  });
+}
+// Icing / turbulence: "MOD ABV FL020", "W OF E02830 MOD/SEV SFC/FL040 E OF E02830 MOD/SEV FL030/070"
+const gLevels = (v, what) => gAreas(v, (rest) => {
+  const p = gPhrase(rest);
+  const m = p.match(/^(hafif–orta|orta–şiddetli|hafif|orta|şiddetli)\s*(.*)$/);
+  return m ? `${gInt(m[1])} ${what}${m[2] ? `, ${m[2]}` : ''}` : p;
+});
+// "3500", "1200M BCFG AND 0300 FG": distance in metres, with the phenomenon that causes it
+function gVis(rest) {
+  const s = gPhrase(rest.replace(/\b(\d{3,4})M?(?:\s+(BCFG|FG|BR|HZ|RA|SN|DZ|FU|DU|SHRA|SHSN|TSRA|RASN|SNRA|FZRA|FZDZ|GR|GS))?\b/g, (_, n, w) => `${gFt(+n)} m${w ? ` (${w})` : ''}`));
+  return s;
+}
+
+const FIELD = {
+  'SFC WIND': (v) => gAreas(v, (rest) => { const m = rest.match(/(?:(\d{3})\/)?(\d{2,3})\s?KT/); return `yüzey rüzgârı${m ? ` ${m[1] ? `${m[1]}° yönünden ` : ''}${+m[2]} kt` : ` ${gPhrase(rest)}`}`; }),
+  'SFC VIS': (v) => gAreas(v, gVis),
+  SIGWX: (v) => gAreas(v, gPhrase),
+  'HAZARDOUS WX': (v) => gAreas(v, gPhrase),
+  'MT OBSC': (v) => gAreas(v, gPhrase),
+  'SIG CLD': (v) => v.split(AREA).filter(Boolean).flatMap((ch) => { const { area, rest } = gArea(ch.trim()); return gClouds(rest).map((x) => gCap(`${area ? `${area}: ` : ''}${x.toLocaleLowerCase('tr-TR')}`)); }),
+  ICE: (v) => gLevels(v, 'buzlanma'),
+  TURB: (v) => gLevels(v, 'türbülans'),
+  PSYS: (v) => v.split(/(?=\b\d{2}\s?[HL]\s)/).filter(Boolean).map((p) => {
+    // "06H 1024HPA STNR NC": at 06 UTC a High (H) / Low (L) of 1024 hPa, stationary, no change in intensity
+    const m = p.match(/^(\d{2})\s?([HL])\s*(\d{3,4})\s*HPA\s*(.*)$/);
+    if (!m) return gCap(gPhrase(p));
+    const mv = m[4].match(/MOV\s+(N|NE|E|SE|S|SW|W|NW)\s+(\d+)\s*KT/);
+    const how = [m[4].includes('STNR') ? 'durağan' : '', mv ? `${G_DIR_TO[mv[1]]} ${mv[2]} kt hızla ilerliyor` : '', /\bNC\b/.test(m[4]) ? 'şiddeti değişmiyor' : /\bWKN\b/.test(m[4]) ? 'zayıflıyor' : /\bINTSF\b/.test(m[4]) ? 'şiddetleniyor' : ''].filter(Boolean).join(', ');
+    return `${m[1]}:00 UTC’de ${m[2] === 'H' ? 'yüksek' : 'alçak'} basınç merkezi, ${m[3]} hPa${how ? `; ${how}` : ''}`;
+  }),
+  'WIND/T': (v) => [...v.matchAll(/(\d{3,5})FT\s+(\d{3}|VRB)\/(\d{2,3})\s?KT\s+(?:(PS|MS)(\d{2})|0{1,2})/g)].map(([, h, d, s, sg, t]) =>
+    `${gFt(h)} ft: rüzgâr ${d === 'VRB' ? 'değişken yönden' : `${d}° yönünden`} ${+s} kt, sıcaklık ${sg ? (sg === 'PS' ? '+' : '−') + +t : '0'} °C`),
+  CLD: (v) => gClouds(v),
+  FZLVL: (v) => [...v.matchAll(/(\d{3,5})FT/g)].map((m) => `${gFt(m[1])} ft (deniz seviyesinden)`),
+  'MNM QNH': (v) => [...v.matchAll(/(\d{3,4})\s?HPA/g)].map((m) => `${m[1]} hPa`),
+  SEA: (v) => { const t = v.match(/T(\d{2})/), h = v.match(/HGT\s*([\d.,]+(?:\s?-\s?[\d.,]+)?)\s?M/);
+    return [t ? `Deniz suyu sıcaklığı ${t[1]} °C` : '', h ? `Dalga yüksekliği ${h[1].replace(/\s/g, '')} m` : ''].filter(Boolean); },
+};
+const NIL_TEXT = { 'SIGMET APPLICABLE': 'Yayın anında geçerli SIGMET yok', 'HAZARDOUS WX': 'Tehlikeli hava olayı yok', 'MT OBSC': 'Dağ örtülmesi yok', VA: 'Volkanik kül yok', SEA: 'Bilgi verilmemiş',
+  ICE: 'Buzlanma beklenmiyor', TURB: 'Türbülans beklenmiyor', SIGWX: 'Önemli hava olayı yok', 'SIG CLD': 'Önemli bulut yok', 'SFC VIS': 'Önemli görüş kısıtı yok', 'SFC WIND': 'Önemli yüzey rüzgârı yok' };
+
+export function explainGamet(text) {
+  const body = text.replace(/^VALID \S+ \S+ /, '').replace(/^.*?FL\d+\s+/, '').replace(/=\s*$/, '');
+  const i2 = body.search(/\bSECN II\b/);
+  const parts = [[G_SEC1, 'I', 'Bölüm I — Uçuşu etkileyen hava olayları', body.slice(0, i2 < 0 ? undefined : i2)], [G_SEC2, 'II', 'Bölüm II — Genel hava durumu', i2 < 0 ? '' : body.slice(i2)]];
+  const sections = parts.map(([keys, id, title, chunk]) => {
+    chunk = chunk.replace(/\bSECN I{1,2}\b/, '');
+    const re = new RegExp(`\\b(${keys.map(([k]) => k.replace(/ /g, '\\s').replace('/', '\\/')).join('|')})(?:\\s*\\((?:AMSL|AGL)\\))?\\s*:?`, 'g');
+    const hits = [...chunk.matchAll(re)];
+    const fields = hits.map((m, n) => {
+      const key = m[1].replace(/\s+/g, ' ');
+      const v = chunk.slice(m.index + m[0].length, hits[n + 1]?.index ?? chunk.length).trim().replace(/[=.]+$/, '');
+      let items;
+      if (key === 'SIGMET APPLICABLE') items = [/NIL/.test(v) ? NIL_TEXT[key] : gCap(gPhrase(v))];
+      else if (gNil(v) || (key === 'HAZARDOUS WX' && /\bNIL\b/.test(v))) items = [NIL_TEXT[key] || 'Yok'];
+      else items = (FIELD[key] ? FIELD[key](v) : []).filter(Boolean);
+      if (!items?.length) items = [gCap(gPhrase(v))];
+      return { key, label: G_LABEL[key], items };
+    });
+    return { id, title, fields };
+  }).filter((s) => s.fields.length);
+  return { sections };
 }
 
 export function nearest(list, from, n = 8, maxKm = 250) {

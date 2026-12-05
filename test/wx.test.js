@@ -142,9 +142,9 @@ test('explainTokens covers every group', () => {
 test('summaryTR and hazards', () => {
   const d = decodeMetar('METAR LTBG 042250Z 35012KT 6000 -DZ SCT010 BKN030 02/01 Q1027 NOSIG');
   assert.equal(summaryTR(d),
-    'Rüzgâr kuzeyden (350°) 12 knot hızla esiyor. Görüş 6 km; hafif çisenti var. Bulutlar: 1.000 ft’te 3–4 okta SCT, 3.000 ft’te 5–7 okta BKN. Bulut tavanı 3.000 ft. Sıcaklık 2°C, çiy noktası 1°C (bağıl nem %93). QNH 1027 hPa. Önümüzdeki 2 saatte önemli bir değişiklik beklenmiyor.');
+    'Rüzgâr kuzeyden (350°) 12 knot hızla esiyor. Görüş 6 km; hafif çisenti var. Bulutlar: 1.000 ft’te 3–4 okta SCT, 3.000 ft’te 5–7 okta BKN. Tavan 3.000 ft (en alçak parçalı veya kapalı bulutun tabanı). Sıcaklık 2°C, çiy noktası 1°C (bağıl nem %93). QNH 1027 hPa. Önümüzdeki 2 saatte önemli bir değişiklik beklenmiyor.');
   assert.equal(summaryTR(decodeMetar('METAR LTFM 042250Z 22030G45KT 0800 +TSRAGR BR VV004 RESHSN 20/18 Q1002')),
-    'Rüzgâr güneybatıdan (220°) 30 knot hızla esiyor, hamleler 45 knota ulaşıyor. Görüş 800 metre; kuvvetli gök gürültülü sağanak yağmur ile dolu ve pus var. Gökyüzü görünmüyor; dikey görüş 400 ft. Bulut tavanı 400 ft. Son bir saat içinde sağanak kar görüldü. Sıcaklık 20°C, çiy noktası 18°C (bağıl nem %88). QNH 1002 hPa.');
+    'Rüzgâr güneybatıdan (220°) 30 knot hızla esiyor, hamleler 45 knota ulaşıyor. Görüş 800 metre; kuvvetli gök gürültülü sağanak yağmur ile dolu ve pus var. Gökyüzü görünmüyor; dikey görüş 400 ft. Tavan 400 ft (en alçak parçalı veya kapalı bulutun tabanı). Son bir saat içinde sağanak kar görüldü. Sıcaklık 20°C, çiy noktası 18°C (bağıl nem %88). QNH 1002 hPa.');
   assert.deepEqual(hazards(d).map((h) => h.text), ['Buzlanma riski', 'Sis veya pus oluşabilir (sıcaklık ile çiy noktası çok yakın)']);
   assert.deepEqual(hazards(decodeMetar('METAR LTFM 042250Z 22030G45KT 0800 +TSRA BKN004CB 20/18 Q1002')).map((h) => h.lvl),
     ['bad', 'bad', 'bad', 'bad', 'warn', 'warn']);
@@ -366,12 +366,13 @@ test('sigmets: an area touching the Turkey map view is kept, a far-away one is n
   assert.ok(!touchesView([]));
 });
 
-test('parseGamet: keyed by issuing aerodrome, rendered markup only (not the escaped payload)', () => {
-  const page = '<h3>GAMET</h3><span>050700</span><p>VALID 050800/051400 LTAB- LTAA ANKARA FIR/A1 BLW FL150 SECN I SIGWX : NIL=</p>'
-    + '<script>self.__next_f.push(["GAMET","050700","VALID 050800/051400 LTAB- LTAA ANKARA FIR/A1 BLW FL150"])</script>';
+test('parseGamet: keyed by issuing aerodrome, keeps RASAT line breaks, rendered markup only', () => {
+  const page = '<h3>GAMET</h3><pre>LTAB 050700\nVALID 050800/051400 LTAB-\nLTAA ANKARA FIR/A1 BLW FL150\nSECN I\nSIGWX : NIL=</pre>'
+    + '<script>self.__next_f.push(["GAMET","<pre>VALID 050800/051400 LTAB- LTAA ANKARA FIR/A1</pre>"])</script>';
   const g = parseGamet(page, ['LTAB', 'LTAC']);
   assert.equal(g.LTAB.length, 1);
   assert.deepEqual([g.LTAB[0].area, g.LTAB[0].from, g.LTAB[0].to], ['LTAA ANKARA FIR/A1', '050800', '051400']);
+  assert.match(g.LTAB[0].raw, /^VALID 050800\/051400 LTAB-\nLTAA ANKARA/);
   assert.deepEqual(g.LTAC, []);
 });
 
@@ -383,20 +384,26 @@ test('categoryWhy: names the visibility / ceiling that decides the category', ()
   const vfr = categoryWhy(decodeMetar('LTXX 051150Z 24004KT 9999 SCT035 BKN100 06/M05 Q1020'));
   assert.equal(vfr.cat, 'VFR');
   assert.match(vfr.why[0], /hiçbir sınır aşılmadı/);
+  assert.match(ifr.note[2], /karşılamıyor/); // ceiling 800 ft < 1.500 ft
+  assert.match(vfr.note[2], /karşılıyor/);
 });
 
-test('explainGamet: fields are labelled and temperatures decoded', () => {
-  const rows = explainGamet('VALID 050800/051400 LTAB- LTAA ANKARA FIR/A1 BLW FL150 SECN I SIGWX : LCA RA SECN II PSYS : 06H 1024HPA STNR NC WIND/T (AMSL) : 1000FT 350/06KT PS02 5000FT 330/19KT MS04 7000FT 060/11KT 00 FZLVL (AMSL) : 2000FT VA : NIL=');
-  const get = (k) => rows.find((r) => r.key === k)?.text;
-  assert.equal(get('SIGWX'), 'yer yer yağmur');
-  assert.match(get('WIND/T'), /1\.000 ft: 350° 6 kt, \+2°C/);
-  assert.match(get('WIND/T'), /5\.000 ft: 330° 19 kt, −4°C/);
-  assert.match(get('WIND/T'), /7\.000 ft: 060° 11 kt, 0°C/);
-  assert.equal(get('VA'), 'yok');
+test('explainGamet: sections and fields in plain Turkish, one bullet per item', () => {
+  const x = explainGamet('VALID 050800/051400 LTAP- LTAA ANKARA FIR/A3 BLW FL150 SECN I SFC VIS: 06/10 N41 E040 3500 SIGWX: N OF LINE N40 FBL SHRA AND RA N39 E037 FBL SNRA AND SN ICE: MOD FL030/120 SECN II PSYS:06L 1024HPA STNR NC WIND/T(AMSL):1000FT 310/13KT PS04 3000FT 280/14KT 00 CLD (AGL): FEW/SCT ST 0500/2500FT BKN SC/CU 2500/8000FT FZLVL(AMSL):3000FT VA: NIL');
+  assert.deepEqual(x.sections.map((s) => s.id), ['I', 'II']);
+  const get = (k) => x.sections.flatMap((s) => s.fields).find((f) => f.key === k).items;
+  assert.deepEqual(get('SFC VIS'), ['06–10 UTC arası, N41° E040° noktasında: 3.500 m']);
+  assert.deepEqual(get('SIGWX'), ['N40° hattının kuzeyinde: hafif sağanak yağmur ve yağmur', 'N39° E037° noktasında: hafif karla karışık yağmur ve kar']);
+  assert.deepEqual(get('ICE'), ['Orta şiddette buzlanma, FL030 (3.000 ft) ile FL120 (12.000 ft) arasında']);
+  assert.match(get('PSYS')[0], /06:00 UTC.*alçak basınç.*1024 hPa.*durağan/);
+  assert.deepEqual(get('WIND/T'), ['1.000 ft: rüzgâr 310° yönünden 13 kt, sıcaklık +4 °C', '3.000 ft: rüzgâr 280° yönünden 14 kt, sıcaklık 0 °C']);
+  assert.equal(get('CLD').length, 2);
+  assert.match(get('CLD')[0], /taban 500 ft, tepe 2\.500 ft \(yerden\)/);
+  assert.deepEqual(get('VA'), ['Volkanik kül yok']);
 });
 
-test('inReportWindow: :20-:34 and :50-:04 UTC are fetched often, the rest of the hour is not', () => {
+test('inReportWindow: :20-:44 and :50-:14 UTC are fetched often, the rest of the hour is not', () => {
   const at = (m) => new Date(Date.UTC(2026, 11, 5, 12, m));
-  for (const m of [20, 26, 34, 50, 56, 59, 0, 4]) assert.equal(inReportWindow(at(m)), true, `minute ${m}`);
-  for (const m of [5, 10, 19, 35, 45, 49]) assert.equal(inReportWindow(at(m)), false, `minute ${m}`);
+  for (const m of [20, 35, 44, 50, 56, 59, 0, 14]) assert.equal(inReportWindow(at(m)), true, `minute ${m}`);
+  for (const m of [15, 19, 45, 49]) assert.equal(inReportWindow(at(m)), false, `minute ${m}`);
 });

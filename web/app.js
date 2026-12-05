@@ -305,7 +305,7 @@ function paintFavs() {
       ${favBtn(id)}
       <a class="frow-main" href="#/ap/${id}"><span class="icao">${id}</span>
         <span class="frow-name">${catalog[id]?.name || ''} ${milBadge(catalog[id])}</span>
-        ${catBadge(d && categoryOf(d), false, false, m, id)}${ic.next}</a>
+        ${catBadge(d && categoryOf(d))}${ic.next}</a>
       <select class="grp-sel" data-grp="${id}" aria-label="${id} grubu">
         <option value="" ${grpOf(id) ? '' : raw('selected')}>Grupsuz</option>
         ${names.map((n) => html`<option value="${n}" ${grpOf(id) === n ? raw('selected') : ''}>${n}</option>`)}
@@ -341,13 +341,15 @@ async function renderFavs() {
 // GAMET: area forecast for the FIR sub-area this aerodrome issues it for. Shown raw, one section per line.
 const ddhhmm = (s) => `${s.slice(0, 2)}. gün ${s.slice(2, 4)}:${s.slice(4)}Z`;
 const subOf = (g) => g.area.match(/FIR\/(\w+)/)?.[1] || '';
-// One GAMET: sub-area and validity, each field in plain Turkish, the raw text folded away below.
-const gametBody = (g) => html`<div class="gamet"><div class="gamet-h"><b>${subOf(g) ? `${subOf(g)} · ` : ''}${g.area}</b><span class="muted">${ddhhmm(g.from)} – ${ddhhmm(g.to)}</span></div>
-  <dl class="gx">${explainGamet(g.text).map((r) => html`<div><dt>${r.label}</dt><dd>${r.text}</dd></div>`)}</dl>
-  <details class="gamet-rawbox"><summary class="small muted">${tt('Ham metin')}</summary><pre class="raw gamet-raw">${g.text}</pre></details></div>`;
+// One GAMET as an accordion row (only one open at a time): the issuing aerodrome and sub-area in the summary,
+// each field of Section I / II as bullet points inside, RASAT's own raw text (line by line) at the bottom.
+const gametBody = (g, o = {}) => html`<details class="gamet" name="gamet"${o.open ? ' open' : ''}>
+  <summary><span class="gamet-t"><b>${o.id ? `${g.id} · ` : ''}${subOf(g) || g.area}</b><span class="muted small">${o.name || g.area}</span></span><span class="muted small gamet-v">${g.from.slice(2, 4)}:${g.from.slice(4)}–${g.to.slice(0, 2) === g.from.slice(0, 2) ? '' : `${g.to.slice(0, 2)}. gün `}${g.to.slice(2, 4)}:${g.to.slice(4)}Z</span></summary>
+  <div class="gamet-b" data-view="exp"><div class="seg" role="tablist"><button class="on" data-action="gview" data-v="exp">${tt('Açıklama')}</button><button data-action="gview" data-v="raw">${tt('Ham metin')}</button></div><div class="g-exp">${explainGamet(g.text).sections.map((s) => html`<h3>${s.title}</h3>${s.fields.map((f) => html`<div class="gf"><b>${f.label}</b><ul>${f.items.map((i) => html`<li>${i}</li>`)}</ul></div>`)}`)}
+  </div><pre class="raw gamet-raw">${g.raw || g.text}</pre></div></details>`;
 const gametCard = (list) => html`<section class="card" data-fold="open">
   <div class="card-head"><h2>GAMET</h2><span class="muted small">${tt('Alçak seviye bölge tahmini (FL150 altı)')}</span></div>
-  ${list.map(gametBody)}
+  ${list.map((g) => gametBody(g))}
 </section>`;
 
 // GAMET tab: every current GAMET, ordered by FIR sub-area (A1, A2 … B1, B2), with the aerodrome that issues it.
@@ -361,7 +363,7 @@ async function renderGamet() {
     if (!$('#gamets')) return;
     const all = Object.entries(data.gamet || {}).flatMap(([id, l]) => l.map((g) => ({ ...g, id })))
       .sort((a, b) => subOf(a).localeCompare(subOf(b), 'tr', { numeric: true }) || a.id.localeCompare(b.id));
-    $('#gamets').innerHTML = val(all.length ? all.map((g) => html`<section class="card gamet-card"><div class="card-head"><h2><a href="#/ap/${g.id}">${g.id}</a></h2><span class="muted small">${catalog[g.id]?.name || ''}</span></div>${gametBody(g)}</section>`)
+    $('#gamets').innerHTML = val(all.length ? all.map((g) => gametBody(g, { id: true, name: catalog[g.id]?.name }))
       : html`<div class="empty">${ic.info}<p>${tt('Şu an yayında GAMET yok.')}</p></div>`);
     setStatus(`${offline ? tt('Çevrimdışı — son veri') : tt('Güncellendi')} ${hhmmZ(new Date(data.fetchedAt))}`, offline ? 'warn' : '');
   } catch {
@@ -382,7 +384,7 @@ function favCard(id, st, now) {
   const fcat = fc && categoryOf(fc);
   return html`
     <a class="fav c-${(d && categoryOf(d)) || 'NA'}" href="#/ap/${id}" data-id="${id}">
-      <div class="fav-top"><span class="icao">${id}</span>${milBadge(info)}${catBadge(d && categoryOf(d), false, min > STALE_MIN, m, id)}<button type="button" class="fav-grip" tabindex="0" aria-label="${id}: ${tt('basılı tutup sürükleyerek sırayı değiştir')}" title="${tt('Sıralamak için basılı tutup sürükle')}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 7h14M5 12h14M5 17h14"/></svg></button></div>
+      <div class="fav-top"><span class="icao">${id}</span>${milBadge(info)}${catBadge(d && categoryOf(d), false, min > STALE_MIN)}<button type="button" class="fav-grip" tabindex="0" aria-label="${id}: ${tt('basılı tutup sürükleyerek sırayı değiştir')}" title="${tt('Sıralamak için basılı tutup sürükle')}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 7h14M5 12h14M5 17h14"/></svg></button></div>
       <div class="fav-name">${info?.name || ''}</div>
       ${st?.error ? html`<div class="fav-msg err">${ic.warn}Kaynak hatası</div>`
         : !d ? html`<div class="fav-msg">Güncel METAR yok${info?.mil ? ' — meydan kapalı olabilir' : ''}</div>`
@@ -1087,7 +1089,7 @@ async function routeExtras(ids) {
   ]);
   const hits = sig.filter((g) => ids.some((i) => catalog[i]?.lat != null && inPoly(catalog[i].lat, catalog[i].lon, g.coords)));
   const gam = ids.flatMap((i) => (gm[i] || []).map((g) => ({ ...g, id: i })));
-  const secn1 = (g) => g.text.match(/SECN I (.*?)(?: SECN II|$)/)?.[1]?.trim() || '';
+  const secn1 = (g) => explainGamet(g.text).sections[0]?.fields.map((f) => `${f.label}: ${f.items.join('; ')}`).join(' · ') || '';
   const text = [
     ...hits.map((g) => `SIGMET ${g.fir} ${HAZ_TR[g.hazard] || g.hazard}${g.qualifier ? ` (${g.qualifier})` : ''}`),
     ...gam.map((g) => `GAMET ${g.area} (${g.id}): ${secn1(g)}`),
@@ -1095,7 +1097,7 @@ async function routeExtras(ids) {
   return {
     text: text.length ? ['', ...text] : [],
     html: hits.length || gam.length ? html`${hits.length ? sigmetCard(hits, tt('Rotada SIGMET')) : ''}
-      ${gam.length ? html`<section class="card"><div class="card-head"><h2>GAMET</h2></div>${gam.map((g) => html`<div class="gamet"><div class="gamet-h"><b>${g.area}</b><span class="muted">${g.id} · ${ddhhmm(g.from)} – ${ddhhmm(g.to)}</span></div><p class="small">${secn1(g) || '—'}</p></div>`)}</section>` : ''}` : '',
+      ${gam.length ? html`<section class="card"><div class="card-head"><h2>GAMET</h2></div>${gam.map((g) => html`<div class="gamet-rt"><div class="gamet-h"><b>${g.area}</b><span class="muted">${g.id} · ${ddhhmm(g.from)} – ${ddhhmm(g.to)}</span></div><p class="small">${secn1(g) || '—'}</p></div>`)}</section>` : ''}` : '',
   };
 }
 
@@ -1116,7 +1118,7 @@ function routeCard(role, id, st, now) {
     text: `${ROLE_TR[role]} ${id} ${info?.name || ''}${d ? ` — ${cat} · ${line}` : ' — METAR yok'}${fcLine ? `\n   TAF şu an: ${fcLine}` : ''}${m ? `\n   ${m}` : ''}${taf ? `\n   ${taf}` : ''}`,
     html: html`<a class="card route-card" href="#/ap/${id}">
       <div class="route-role">${ROLE_TR[role]}</div>
-      <div class="fav-top"><span class="icao">${id}</span>${milBadge(info)}${catBadge(cat, false, false, m, id)}</div>
+      <div class="fav-top"><span class="icao">${id}</span>${milBadge(info)}${catBadge(cat)}</div>
       <div class="fav-name">${info?.name || ''}</div>
       ${d ? html`<p class="small">${line}</p>${fcLine ? html`<p class="small muted">TAF (şu an): ${fcLine}</p>` : ''}
         <div class="fav-foot"><span class="${(now - t) / 60000 > STALE_MIN ? 'stale' : ''}">${hhmmZ(t)} · ${ageText(now - t)}</span></div>` : html`<p class="muted small">Güncel METAR yok${info?.mil ? ' — meydan kapalı olabilir' : ''}.</p>`}
@@ -1188,13 +1190,12 @@ function showWhy(id, m) {
   closeWhy();
   if (!w) return;
   whyEl = document.createElement('div');
-  whyEl.className = 'why';
-  whyEl.setAttribute('role', 'dialog');
-  whyEl.innerHTML = val(html`<div class="why-h"><span class="cat ${w.cat}">${w.cat}</span><b>${id}</b><button class="icon-btn" data-action="why-x" aria-label="${tt('Kapat')}">✕</button></div>
-    <ul>${w.why.map((x) => html`<li>${x}</li>`)}</ul><p class="muted small">${w.rule}</p><code class="why-m">${m}</code>`);
+  whyEl.className = 'why-bd';
+  whyEl.innerHTML = val(html`<div class="why" role="dialog" aria-modal="true"><div class="why-h"><span class="cat ${w.cat}">${w.cat}</span><b>${id}</b><button class="icon-btn" data-action="why-x" aria-label="${tt('Kapat')}">✕</button></div>
+    <ul>${w.why.map((x) => html`<li>${x}</li>`)}</ul><p class="muted small">${w.rule}</p><ul class="why-n small muted">${w.note.map((n) => html`<li>${n}</li>`)}</ul><code class="why-m">${m}</code></div>`);
   document.body.append(whyEl);
 }
-document.addEventListener('click', (e) => { if (whyEl && !whyEl.contains(e.target) && !e.target.closest('[data-action="catwhy"]')) closeWhy(); }, true);
+document.addEventListener('click', (e) => { if (whyEl && (e.target === whyEl || !whyEl.contains(e.target)) && !e.target.closest('[data-action="catwhy"]')) closeWhy(); }, true);
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeWhy(); else if (e.key === 'Enter' && e.target.matches?.('[data-action="catwhy"]')) showWhy(e.target.dataset.id, e.target.dataset.m); });
 
 function route() {
@@ -1289,6 +1290,7 @@ document.addEventListener('click', async (e) => {
   } else if (action === 'refresh') route();
   else if (action === 'catwhy') { e.preventDefault(); showWhy(id, el.dataset.m); }
   else if (action === 'why-x') closeWhy();
+  else if (action === 'gview') { const b = el.closest('.gamet-b'); b.dataset.view = el.dataset.v; b.querySelectorAll('.seg button').forEach((x) => x.classList.toggle('on', x === el)); }
   else if (action === 'copy') {
     try { await navigator.clipboard.writeText(el.dataset.text); toast('Panoya kopyalandı'); } catch { toast('Kopyalanamadı', null, 'warn'); }
   } else if (action === 'clear-favs') {

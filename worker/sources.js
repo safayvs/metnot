@@ -44,18 +44,21 @@ export async function fromRasat(ids, hours = 0) {
 
 // GAMET (low-level area forecast, below FL150) is a RASAT product too (obsType=3). A few aerodromes issue one for their
 // FIR sub-area (e.g. "LTAB- LTAA ANKARA FIR/A1"); the text is keyed by the issuing aerodrome.
-const GAMET = /GAMET\|\d{6}\|((?:LT[A-Z]{2} \d{6} )?VALID (\d{6})\/(\d{6}) (LT[A-Z]{2})- (LT[A-Z]{2} [A-Z ]*?FIR(?:\/[A-Z0-9]+)?) [^|]*?)(?:=|\|)/g;
 export function parseGamet(html, ids) {
   const out = Object.fromEntries(ids.map((i) => [i, []]));
   // Only the rendered markup: the Next.js payload after it repeats every report in an escaped form.
-  const text = html.split('self.__next_f')[0].replace(/<[^>]*>/g, '|').replace(/\s+/g, ' ').replace(/(\| ?)+/g, '|');
-  for (const m of text.matchAll(GAMET)) {
-    const [, body, from, to, issuer, area] = m;
-    const clean = body.replace(/^LT[A-Z]{2} \d{6} /, '').trim();
-    if (out[issuer] && !out[issuer].some((g) => g.text === clean)) out[issuer].push({ from, to, area, text: clean });
+  const page = html.split('self.__next_f')[0];
+  for (const m of page.matchAll(/<pre>((?:LT[A-Z]{2} \d{6}\s+)?VALID \d{6}\/\d{6}\s+[^<]*)<\/pre>/g)) {
+    // `raw` keeps RASAT's own line breaks and column alignment; `text` is the same on one line, for decoding.
+    const raw = m[1].replace(/^LT[A-Z]{2} \d{6}\s+/, '').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/\s+$/, '').replace(/=$/, '');
+    const text = raw.replace(/\s+/g, ' ');
+    const h = text.match(/^VALID (\d{6})\/(\d{6}) (LT[A-Z]{2})- (LT[A-Z]{2} [A-Z ]*?FIR(?:\/[A-Z0-9]+)?)/);
+    if (!h || !out[h[3]] || out[h[3]].some((g) => g.text === text)) continue;
+    out[h[3]].push({ from: h[1], to: h[2], area: h[4], text, raw });
   }
   return out;
 }
+
 // The aerodromes that issue a GAMET for their FIR sub-area (A1–A6 Ankara FIR, B1–B2 İstanbul FIR).
 export const GAMET_ISSUERS = 'LTAB LTAN LTAP LTAT LTCC LTCE LTBJ LTFB'.split(' ');
 export async function gametFromRasat(ids) {
