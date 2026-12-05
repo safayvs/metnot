@@ -1,6 +1,6 @@
 // App shell offline cache. API data is not cached here: the app keeps the last response itself
 // so it can mark it as stale.
-const CACHE = 'metnot-v14';
+const CACHE = 'metnot-v15';
 const SHELL = ['/', '/app.js', '/wx.js', '/tpl.js', '/charts.js', '/mapkit.js', '/i18n.js', '/stations.json', '/fonts/InterVariable.woff2', '/manifest.webmanifest', '/icon.svg', '/icon-192.png', '/icon-512.png', '/icon-maskable-512.png', '/apple-touch-icon.png', '/favicon-32.png', '/tr-iller.js'];
 
 // skipWaiting + claim: a new worker (e.g. one that can show push notifications) takes over at once, not after every window is closed.
@@ -42,5 +42,10 @@ self.addEventListener('push', (e) => e.waitUntil((async () => {
 self.addEventListener('notificationclick', (e) => {
   e.notification.close();
   const url = e.notification.data?.url || '/';
-  e.waitUntil(self.clients.matchAll({ type: 'window' }).then((cs) => (cs[0] ? cs[0].focus().then((c) => c.navigate(url).catch(() => {})) : self.clients.openWindow(url))));
+  // WindowClient.navigate() is unreliable on iOS, so an open app is told where to go by message; a closed one is opened at the URL.
+  e.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(async (cs) => {
+    if (!cs.length) return self.clients.openWindow(url);
+    cs[0].postMessage({ type: 'open', url });
+    await cs[0].focus().catch(() => {});
+  }));
 });

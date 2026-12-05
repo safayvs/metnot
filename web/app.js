@@ -1266,6 +1266,11 @@ setInterval(() => {
   if (settings.autoRefresh && document.visibilityState === 'visible' && (r === '' || r === 'ap')) route();
 }, 5 * 60 * 1000);
 
+// A tapped notification asks the open app to go to a page.
+navigator.serviceWorker?.addEventListener('message', (e) => {
+  if (e.data?.type === 'open') location.hash = new URL(e.data.url, location.origin).hash || '#/';
+});
+
 function chooseLang(l) {
   setLang(l);
   translateStatic();
