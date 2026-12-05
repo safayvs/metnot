@@ -850,14 +850,11 @@ let mapWx = {};
 let mapInfo = {}; // id → { d, t, old, cls, prevCls } for the stations drawn
 let ilOf = {}; // station id → index into ILLER
 let mapLayer = 'cat';
-let mapTaf = null; // id → TAF strings; loaded on first use of the time slider (the METAR-history request carries none)
 let mapAt = 0; // hours ahead: 0 = latest METAR, otherwise the TAF at that time
-const MAP_TIMES = [['0', 'Şimdi'], ['3', '+3 sa'], ['6', '+6 sa'], ['12', '+12 sa']];
 // The class of a station on the map: from the METAR now, from its TAF for a later time (null when the TAF does not cover it).
 function mapCls(id, info, layer = mapLayer) {
   if (!mapAt) return info ? LAYER_FN[layer](info.d) : null;
-  const raw = mapTaf?.[id]?.[0];
-  return raw ? tafClassAt(decodeTaf(raw), new Date(Date.now() + mapAt * 3600e3), LAYER_FN[layer]) : null;
+  return null;
 }
 let mapCtl = {}; // pan/zoom controller of the map on screen
 
@@ -926,7 +923,6 @@ async function renderMap() {
     <section class="card map-card">
       <div class="map-tools">
         <div class="seg" role="group" aria-label="Katman">${seg('maplayer', LAYERS, mapLayer)}</div>
-        <div class="seg" role="group" aria-label="Zaman">${seg('maptime', MAP_TIMES, String(mapAt))}</div>
         <label class="switch"><input type="checkbox" data-action="mapil" ${settings.mapIl !== false ? raw('checked') : ''}><span>İl renkleri</span></label>
         <label class="switch"><input type="checkbox" data-action="mapglyph" ${settings.mapGlyph ? raw('checked') : ''}><span>Harf işareti <small class="muted">(renk körlüğü)</small></span></label>
       </div>
@@ -960,7 +956,6 @@ async function renderMap() {
   if (location.hash !== '#/map') return;
   const now = new Date();
   mapWx = {};
-  mapTaf = null;
   res.forEach((r) => Object.assign(mapWx, r?.data.stations));
   for (const s of list) {
     const sorted = mapWx[s.id] ? sortByTime(mapWx[s.id].metar, now) : [];
@@ -1015,16 +1010,6 @@ function paintWorse() {
       <span class="muted small">${worse || mapAt ? (prev && prev !== cat ? `${prev} → ` : '') : ''}</span>${catBadge(cat)}</button></li>`)}</ul></section>` : '');
 }
 
-async function ensureMapTaf() {
-  if (mapTaf) return;
-  const ids = Object.values(catalog).filter((s) => s.lat != null).map((s) => s.id);
-  const chunks = Array.from({ length: Math.ceil(ids.length / 20) }, (_, i) => ids.slice(i * 20, i * 20 + 20));
-  const res = await Promise.all(chunks.map((c) => api(`/api/wx?ids=${c.join(',')}`).catch(() => null)));
-  const now = new Date();
-  const out = {};
-  res.forEach((r) => Object.entries(r?.data.stations || {}).forEach(([id, st]) => { out[id] = sortByTime(st.taf, now); }));
-  mapTaf = out;
-}
 
 function mapSelect(id) {
   const s = catalog[id];
@@ -1400,12 +1385,6 @@ document.addEventListener('click', async (e) => {
     mapLayer = el.dataset.k;
     $('#map').dataset.layer = mapLayer;
     document.querySelectorAll('[data-action="maplayer"]').forEach((x) => x.setAttribute('aria-pressed', String(x === el)));
-    paintMap();
-    $('#mapsel .icao') && catalog[$('#mapsel .icao').textContent] && mapSelect($('#mapsel .icao').textContent);
-  } else if (action === 'maptime') {
-    mapAt = +el.dataset.k;
-    if (mapAt && !mapTaf) { setStatus('TAF yükleniyor…'); await ensureMapTaf(); setStatus(''); if (!$('#map')) return; }
-    document.querySelectorAll('[data-action="maptime"]').forEach((x) => x.setAttribute('aria-pressed', String(x === el)));
     paintMap();
     $('#mapsel .icao') && catalog[$('#mapsel .icao').textContent] && mapSelect($('#mapsel .icao').textContent);
   } else if (action === 'mapfocus') {
