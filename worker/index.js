@@ -1,0 +1,59 @@
+import { fromRasat, fromAwc, airportsFromAwc, sigmetsFromAwc } from './sources.js';
+
+const TTL = 300; // seconds; also keeps load on MGM low: one upstream hit per id-set per 5 min
+const MAX_IDS = 20;
+
+const json = (body, status = 200, headers = {}) =>
+  new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json; charset=utf-8', ...headers } });
+
+// One failing source must not blank out the other: mark its stations with an error instead.
+const safe = (fn, ids, hours) =>
+  ids.length
+    ? fn(ids, hours).catch((e) => Object.fromEntries(ids.map((i) => [i, { metar: [], taf: [], error: String(e.message || e) }])))
+    : {};
+
+function parseIds(url) {
+  return [...new Set((url.searchParams.get('ids') || '').toUpperCase().split(','))]
+    .map((s) => s.trim())
+    .filter((s) => /^[A-Z0-9]{4}$/.test(s))
+    .sort();
+}
+
+async function cached(url, ctx, ttl, build) {
+  const key = new Request(url);
+  const hit = await caches.default.match(key);
+  if (hit) return hit;
+  const { body, ok } = await build();
+  const res = json(body, 200, { 'Cache-Control': ok ? `public, max-age=${ttl}` : 'no-store' });
+  if (ok) ctx.waitUntil(caches.default.put(key, res.clone()));
+  return res;
+}
+
+export default {
+  async fetch(req, env, ctx) {
+    const url = new URL(req.url);
+    const ids = parseIds(url);
+    const route = url.pathname;
+    if (route === '/api/sigmet') {
+      return cached(`${url.origin}/api/sigmet`, ctx, TTL, async () => ({ body: { fetchedAt: new Date().toISOString(), sigmets: await sigmetsFromAwc() }, ok: true }));
+    }
+    if (route !== '/api/wx' && route !== '/api/airport') return new Response('Not found', { status: 404 });
+    if (!ids.length) return json({ error: 'ids parametresi gerekli (örn. ?ids=LTAD,LTBA)' }, 400);
+    if (ids.length > MAX_IDS) return json({ error: `En fazla ${MAX_IDS} meydan` }, 400);
+
+    if (route === '/api/airport') {
+      // Runways/frequencies change rarely: a day of cache is plenty.
+      return cached(`${url.origin}/api/airport?ids=${ids}`, ctx, 86400, async () => ({ body: await airportsFromAwc(ids), ok: true }));
+    }
+
+    const hours = Math.min(Math.max(parseInt(url.searchParams.get('hours')) || 0, 0), 24);
+    return cached(`${url.origin}/api/wx?ids=${ids}&hours=${hours}`, ctx, TTL, async () => {
+      const [tr, other] = await Promise.all([
+        safe(fromRasat, ids.filter((i) => i.startsWith('LT')), hours),
+        safe(fromAwc, ids.filter((i) => !i.startsWith('LT')), hours),
+      ]);
+      const stations = { ...tr, ...other };
+      return { body: { fetchedAt: new Date().toISOString(), stations }, ok: !Object.values(stations).some((s) => s.error) };
+    });
+  },
+};

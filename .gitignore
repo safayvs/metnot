@@ -1,0 +1,5 @@
+node_modules/
+.wrangler/
+.claude/
+scratchpad_dummy/
+.dev.vars

@@ -1,0 +1,76 @@
+// Upstream sources. Turkish (LT**) stations come from MGM RASAT, which also has military fields
+// (LTAD, LTAB, LTAE, LTBI...) that aviationweather.gov lacks; everything else from aviationweather.gov.
+
+const RASAT = 'https://rasat.mgm.gov.tr/result';
+const AWC = 'https://aviationweather.gov/api/data';
+const UA = { 'User-Agent': 'metnot/0.1' };
+
+const empty = (ids, source) => Object.fromEntries(ids.map((i) => [i, { metar: [], taf: [], source }]));
+
+// RASAT has no API: the page is server-rendered HTML with the raw reports inside (once in the
+// markup, again in the Next.js payload), so pull the report strings out and dedupe.
+const REPORT = /\b(METAR|SPECI|TAF)(?: COR| AMD)? (LT[A-Z]{2}) \d{6}Z[^<"\\]*/g;
+
+export function parseRasat(html, ids) {
+  const out = empty(ids, 'MGM RASAT');
+  const seen = new Set();
+  for (const m of html.matchAll(REPORT)) {
+    const raw = m[0].replace(/\s+/g, ' ').trim();
+    if (seen.has(raw) || !out[m[2]]) continue;
+    seen.add(raw);
+    out[m[2]][m[1] === 'TAF' ? 'taf' : 'metar'].push(raw);
+  }
+  return out;
+}
+
+export async function fromRasat(ids, hours = 0) {
+  const q = ids.map((i) => `stations=${i}`).join('&');
+  const r = await fetch(`${RASAT}?${q}&obsType=1&obsType=2&hours=${hours}`, { headers: UA });
+  if (!r.ok) throw new Error(`RASAT ${r.status}`);
+  return parseRasat(await r.text(), ids);
+}
+
+async function awc(path, ids, extra = '') {
+  const r = await fetch(`${AWC}/${path}?ids=${ids.join(',')}&format=json${extra}`, { headers: UA });
+  if (!r.ok) throw new Error(`AWC ${r.status}`);
+  const text = await r.text(); // 204/empty body when no data
+  return text ? JSON.parse(text) : [];
+}
+
+export async function fromAwc(ids, hours = 0) {
+  const [metars, tafs] = await Promise.all([awc('metar', ids, `&hours=${hours || 3}`), awc('taf', ids)]);
+  const out = empty(ids, 'aviationweather.gov');
+  for (const m of metars) out[m.icaoId]?.metar.push(m.rawOb);
+  for (const t of tafs) out[t.icaoId]?.taf.push(t.rawTAF);
+  return out;
+}
+
+// Same shape as web/stations.json entries.
+export async function airportsFromAwc(ids) {
+  const list = await awc('airport', ids);
+  return Object.fromEntries(
+    list.map((a) => [a.icaoId, {
+      id: a.icaoId, iata: a.iataId || undefined, name: a.name, lat: a.lat, lon: a.lon,
+      elev: a.elev != null ? Math.round(a.elev * 3.28084) : null, mil: a.owner === 'M' || undefined,
+      rwy: a.runways?.map((r) => ({ id: r.id, dim: r.dimension, surf: r.surface, alignment: r.alignment })),
+      freqs: a.freqs || undefined,
+    }]),
+  );
+}
+
+// Turkish FIRs (Ankara, İstanbul): active international SIGMETs from AWC.
+const TR_FIR = new Set(['LTAA', 'LTBB']);
+export async function sigmetsFromAwc() {
+  const r = await fetch('https://aviationweather.gov/api/data/isigmet?format=json', { headers: { 'User-Agent': 'metnot/0.1' } });
+  if (!r.ok) throw new Error(`AWC isigmet HTTP ${r.status}`);
+  const text = await r.text();
+  const all = text.trim() ? JSON.parse(text) : [];
+  const now = Date.now() / 1000;
+  return all
+    .filter((s) => TR_FIR.has(s.firId) && s.validTimeTo > now)
+    .map((s) => ({
+      id: `${s.firId}-${s.seriesId}`, fir: s.firId, hazard: s.hazard, qualifier: s.qualifier, base: s.base, top: s.top,
+      from: s.validTimeFrom, to: s.validTimeTo, dir: s.dir, spd: s.spd, chng: s.chng, raw: s.rawSigmet,
+      coords: (s.coords || []).map((c) => [c.lat, c.lon]),
+    }));
+}

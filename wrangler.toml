@@ -1,0 +1,7 @@
+name = "metnot"
+main = "worker/index.js"
+compatibility_date = "2026-11-01"
+
+# Static PWA files are served first; anything else (/api/*) falls through to the worker.
+[assets]
+directory = "./web"

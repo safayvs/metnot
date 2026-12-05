@@ -1,0 +1,1208 @@
+import {
+  obsDate, latest, sortByTime, decodeMetar, decodeTaf, categoryOf, ceiling, humidity,
+  windComponents, runwayEnds, sunTimes, wxText, windText, visText, COVER_TR, cloudTypeText, TREND_TR,
+  explainTokens, summaryTR, hazards, lowestBase, octas, tafAt, compareTaf, inPoly, units, spdText, altText, pressText,
+  CLS, LAYER_FN, breaches as breachesOf, nearest, dirTR,
+} from './wx.js';
+import { ILLER } from './tr-iller.js';
+import { raw, esc, val, html, pad, hhmmZ } from './tpl.js';
+import { chartsBlock } from './charts.js';
+import { MAP, mx, my, mpath, createZoom } from './mapkit.js';
+
+// ---------- small helpers ----------
+
+const $ = (s) => document.querySelector(s);
+const view = $('#view');
+
+const store = {
+  get: (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } },
+  set: (k, v) => localStorage.setItem(k, JSON.stringify(v)),
+};
+const FAV = 'metnot.favs';
+const SET = 'metnot.settings';
+let favs = store.get(FAV, store.get('metnot.ids', ['LTAD', 'LTAC', 'LTFM', 'LTBI']));
+let settings = { autoRefresh: true, theme: 'auto', speed: 'kt', alt: 'ft', press: 'hPa', xw: 15, alerts: false, ...store.get(SET, {}) };
+const media = matchMedia('(prefers-color-scheme: light)');
+function applyPrefs() {
+  Object.assign(units, { speed: settings.speed, alt: settings.alt, press: settings.press });
+  const t = settings.theme === 'auto' ? (media.matches ? 'light' : 'dark') : settings.theme;
+  document.documentElement.dataset.theme = t;
+  document.querySelector('meta[name="theme-color"]').content = t === 'light' ? '#f2f5fa' : '#08142a';
+}
+media.addEventListener('change', applyPrefs);
+applyPrefs();
+const saveSettings = () => store.set(SET, settings);
+const STALE_MIN = 60;
+const TZ_TR = 'Europe/Istanbul';
+
+const hhmmTR = (d) => d.toLocaleTimeString('tr-TR', { timeZone: TZ_TR, hour: '2-digit', minute: '2-digit' });
+const norm = (s) => s.toLocaleUpperCase('tr').replace(/[İIı]/g, 'I').replace(/Ş/g, 'S').replace(/Ç/g, 'C').replace(/Ğ/g, 'G').replace(/Ü/g, 'U').replace(/Ö/g, 'O');
+function ageText(ms) {
+  const min = Math.max(0, Math.round(ms / 60000));
+  return min < 60 ? `${min} dk önce` : min < 48 * 60 ? `${Math.floor(min / 60)} sa ${min % 60} dk önce` : `${Math.round(min / 1440)} gün önce`;
+}
+const tafTime = (s) => (s ? (s.length === 6 ? `${s.slice(0, 2)}/${s.slice(2, 4)}:${s.slice(4)}Z` : `${s.slice(0, 2)}/${s.slice(2)}Z`) : '');
+
+// ---------- icons (inline SVG, stroke) ----------
+const I = (p, cls = '') => raw(`<svg class="ic ${cls}" viewBox="0 0 24 24" aria-hidden="true">${p}</svg>`);
+const ic = {
+  pano: I('<rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/>'),
+  list: I('<path d="M8 6h13M8 12h13M8 18h13"/><circle cx="3.5" cy="6" r="1"/><circle cx="3.5" cy="12" r="1"/><circle cx="3.5" cy="18" r="1"/>'),
+  info: I('<circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.5"/>'),
+  star: I('<path d="M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1L3.2 9.5l6.1-.9z"/>'),
+  starOn: I('<path d="M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1L3.2 9.5l6.1-.9z"/>', 'fill'),
+  refresh: I('<path d="M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7"/>'),
+  back: I('<path d="M15 5l-7 7 7 7"/>'),
+  check: I('<path d="M5 12.5l4.5 4.5L19 7.5"/>'),
+  x: I('<path d="M6 6l12 12M18 6L6 18"/>'),
+  share: I('<circle cx="18" cy="5" r="2.5"/><circle cx="6" cy="12" r="2.5"/><circle cx="18" cy="19" r="2.5"/><path d="M8.2 10.8l7.6-4.4M8.2 13.2l7.6 4.4"/>'),
+  map: I('<path d="M9 4L3 6v14l6-2 6 2 6-2V4l-6 2z"/><path d="M9 4v14M15 6v14"/>'),
+  route: I('<circle cx="5.5" cy="18.5" r="2.5"/><circle cx="18.5" cy="5.5" r="2.5"/><path d="M8 18.5h6a3.5 3.5 0 0 0 0-7h-4a3.5 3.5 0 0 1 0-7h5.5"/>'),
+  ext: I('<path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/>'),
+  up: I('<path d="M6 15l6-6 6 6"/>'),
+  down: I('<path d="M6 9l6 6 6-6"/>'),
+  next: I('<path d="M9 5l7 7-7 7"/>'),
+  copy: I('<rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/>'),
+  shield: I('<path d="M12 3l8 3v6c0 4.5-3.4 8.3-8 9-4.6-.7-8-4.5-8-9V6z"/>'),
+  search: I('<circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/>'),
+  sun: I('<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>'),
+  plane: I('<path d="M10.5 21l1.5-1.5V14l8 3v-2l-8-5V4.5a1.5 1.5 0 0 0-3 0V10l-8 5v2l8-3v5.5L10.5 21z" transform="translate(1.5 0)"/>'),
+  warn: I('<path d="M12 3l10 18H2z"/><path d="M12 10v5M12 18v.5"/>'),
+};
+
+// ---------- data ----------
+let catalog = {};
+const catalogReady = fetch('/stations.json')
+  .then((r) => r.json())
+  .then((list) => { catalog = Object.fromEntries(list.map((s) => [s.id, s])); })
+  .catch(() => {});
+
+// Network first; the last good answer per URL is kept for offline use and marked as such.
+async function api(path) {
+  const key = `metnot.cache:${path}`;
+  try {
+    const r = await fetch(path);
+    if (!r.ok) throw new Error(`HTTP ${r.status}`);
+    const data = await r.json();
+    try { store.set(key, data); } catch { /* quota: offline copy is a nice-to-have */ }
+    return { data, offline: false };
+  } catch (e) {
+    const data = store.get(key, null);
+    if (data) return { data, offline: true };
+    throw e;
+  }
+}
+
+async function airport(id) {
+  await catalogReady;
+  if (catalog[id]) return catalog[id];
+  try { return (await api(`/api/airport?ids=${id}`)).data[id] || null; } catch { return null; }
+}
+
+// ---------- shared pieces ----------
+const catBadge = (c, big, old) => html`<span class="cat ${c || 'NA'} ${big ? 'big' : ''} ${old ? 'old' : ''}" title="${old ? 'Eski rasat — güncel olmayabilir' : 'Uçuş kategorisi'}">${c || '—'}</span>`;
+const milBadge = (s) => (s?.mil ? html`<span class="tag mil" title="Askeri meydan">${ic.shield}Askeri</span>` : '');
+const isFav = (id) => favs.includes(id);
+
+// Optional group per favourite ("Eğitim", "Yedekler"…). Members of a group are kept next to each other in `favs`.
+const GRP = 'metnot.groups';
+let groups = store.get(GRP, {});
+const grpOf = (id) => groups[id] || '';
+const hasGroups = () => favs.some(grpOf);
+function setGroup(id, name) {
+  groups = { ...groups };
+  if (name) groups[id] = name; else delete groups[id];
+  store.set(GRP, groups);
+  const rest = favs.filter((f) => f !== id);
+  const last = rest.map(grpOf).lastIndexOf(name || '');
+  rest.splice(last + 1, 0, id);
+  saveFavs(rest);
+}
+// html for a list of favourites with a heading wherever the group changes (only once any group exists).
+const grouped = (ids, one, li) => { const g = hasGroups(); return ids.map((id, i) => { const label = g && (!i || grpOf(ids[i - 1]) !== grpOf(id)) ? grpOf(id) || 'Genel' : '';
+  return html`${label ? (li ? html`<li class="grp-head">${label}</li>` : html`<h3 class="grp-head">${label}</h3>`) : ''}${one(id, i)}`; }); };
+// big = labelled pill (detail page), otherwise a star icon.
+const favBtn = (id, big) => html`<button class="${big ? 'fav-toggle' : 'icon-btn'} star ${isFav(id) ? 'on' : ''}" data-action="fav" data-id="${id}" ${big ? raw('data-big="1"') : ''}
+  aria-pressed="${isFav(id)}" aria-label="${isFav(id) ? `${id} favorilerden çıkar` : `${id} favorilere ekle`}" title="${isFav(id) ? 'Favorilerden çıkar' : 'Favorilere ekle'}">${isFav(id) ? ic.starOn : ic.star}</button>`;
+
+let panoStale = false; // favourites changed from the Pano search box; redraw when it closes
+const MAX_FAV = 20; // /api/wx takes at most 20 stations per call
+
+function saveFavs(next) {
+  favs = next;
+  store.set(FAV, favs);
+  // Redraw every star on screen; the favourites pages also re-list.
+  document.querySelectorAll('[data-action="fav"]').forEach((b) => { b.outerHTML = val(favBtn(b.dataset.id, !!b.dataset.big)); });
+  const r = location.hash.split('/')[1] || '';
+  if (r === 'fav') paintFavs();
+  // Pano re-fetches; skip while the user is typing in its search box.
+  else if (r === 'map') document.querySelectorAll('.st').forEach((g) => { g.querySelector('.favring')?.remove(); if (isFav(g.dataset.id)) g.insertAdjacentHTML('beforeend', '<circle class="favring" r="10"/>'); });
+  else if (r === '') { if (document.activeElement?.matches('#q')) panoStale = true; else route(); }
+}
+
+function toggleFav(id) {
+  const before = favs;
+  if (isFav(id)) saveFavs(favs.filter((f) => f !== id));
+  else if (favs.length >= MAX_FAV) return toast(`En fazla ${MAX_FAV} favori eklenebilir`, null, 'warn');
+  else saveFavs([...favs, id]);
+  toast(isFav(id) ? `${id} favorilere eklendi` : `${id} favorilerden çıkarıldı`, () => saveFavs(before));
+}
+
+// Toasts stack bottom-centre (CSS). The progress bar's animationend closes them, so hovering (which pauses it) keeps one open.
+const TOAST_MS = 4500;
+function dismissToast(el) {
+  if (!el.isConnected || el.classList.contains('out')) return;
+  el.classList.add('out');
+  setTimeout(() => el.remove(), 180);
+}
+function toast(msg, undo, kind = 'ok') {
+  const box = $('#toasts');
+  const el = document.createElement('div');
+  el.className = `toast ${kind}`;
+  el.style.setProperty('--dur', `${undo ? TOAST_MS + 1500 : TOAST_MS}ms`);
+  el.innerHTML = val(html`<span class="t-ic">${kind === 'warn' ? ic.warn : ic.check}</span><span class="t-msg">${msg}</span>
+    ${undo ? html`<button class="t-act" data-action="undo">Geri al</button>` : ''}
+    <button class="t-x" data-action="toast-x" aria-label="Kapat">${ic.x}</button><i class="t-bar"></i>`);
+  el._undo = undo;
+  el.querySelector('.t-bar').addEventListener('animationend', () => dismissToast(el));
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) setTimeout(() => dismissToast(el), TOAST_MS);
+  while (box.children.length >= 3) box.firstChild.remove();
+  box.append(el);
+}
+
+function setStatus(text, kind = '') {
+  const s = $('#status');
+  s.textContent = text;
+  s.className = `status ${kind}`;
+}
+
+function cloudsShort(d) {
+  if (d.cavok) return 'CAVOK';
+  if (!d.clouds.length) return 'Bulut yok';
+  return d.clouds.map((c) => `${c.cover}${c.ft != null ? String(c.ft / 100).padStart(3, '0') : ''}${c.type}`).join(' ');
+}
+
+// ---------- search ----------
+function searchStations(q) {
+  const n = norm(q.trim());
+  if (n.length < 2) return [];
+  const all = Object.values(catalog);
+  const score = (s) =>
+    s.id === n ? 0 : s.id.startsWith(n) ? 1 : s.iata === n ? 1 : norm(s.name).startsWith(n) ? 2 : norm(`${s.name} ${s.site}`).includes(n) ? 3 : 9;
+  const hits = all.map((s) => [score(s), s]).filter(([sc]) => sc < 9).sort((a, b) => a[0] - b[0] || a[1].id.localeCompare(b[1].id)).map(([, s]) => s);
+  if (/^[A-Z0-9]{4}$/.test(n) && !catalog[n]) hits.unshift({ id: n, name: 'Dünya geneli sorgula', site: '' });
+  return hits.slice(0, 8);
+}
+
+function mountSearch(root) {
+  const input = root.querySelector('#q');
+  const box = root.querySelector('#sug');
+  let items = [];
+  let active = -1;
+  const close = () => { box.hidden = true; input.setAttribute('aria-expanded', 'false'); active = -1; };
+  const paint = () => {
+    box.innerHTML = val(items.map((s, i) => html`<li role="option" id="sug-${i}" class="${i === active ? 'active' : ''}" aria-selected="${i === active}" data-id="${s.id}">
+      <span class="icao">${s.id}</span><span class="sug-name">${s.name}${s.mil ? html` <span class="tag mil">${ic.shield}</span>` : ''}</span>
+      <button type="button" class="sug-star ${isFav(s.id) ? 'on' : ''}" data-sug-fav="${s.id}" tabindex="-1" aria-label="${isFav(s.id) ? `${s.id} favorilerden çıkar` : `${s.id} favorilere ekle`}">${isFav(s.id) ? ic.starOn : ic.star}</button>
+      <span class="sug-site">${s.site || ''}</span></li>`));
+    box.hidden = !items.length;
+    input.setAttribute('aria-expanded', String(!!items.length));
+    input.setAttribute('aria-activedescendant', active >= 0 ? `sug-${active}` : '');
+  };
+  const go = (id) => { close(); input.value = ''; location.hash = `#/ap/${id}`; };
+  input.addEventListener('input', async () => { await catalogReady; items = searchStations(input.value); active = items.length ? 0 : -1; paint(); });
+  input.addEventListener('keydown', (e) => {
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault();
+      if (!items.length) return;
+      active = (active + (e.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length;
+      paint();
+    } else if (e.key === 'Enter') {
+      e.preventDefault();
+      const code = norm(input.value.trim());
+      if (items[active]) go(items[active].id);
+      else if (/^[A-Z0-9]{4}$/.test(code)) go(code);
+    } else if (e.key === 'Escape') close();
+  });
+  box.addEventListener('mousedown', (e) => {
+    const star = e.target.closest('[data-sug-fav]');
+    const li = e.target.closest('li');
+    if (!li) return;
+    e.preventDefault(); // keep focus in the input so the list stays open
+    if (star) { toggleFav(star.dataset.sugFav); paint(); } else go(li.dataset.id);
+  });
+  input.addEventListener('blur', () => setTimeout(() => {
+    close();
+    if (panoStale && !(location.hash.split('/')[1] || '')) { panoStale = false; route(); }
+  }, 100));
+}
+
+const searchBox = (autofocus) => html`
+  <div class="search">
+    ${ic.search}
+    <input id="q" type="search" placeholder="ICAO, IATA veya şehir — LTAD, ESB, Eskişehir" autocomplete="off" spellcheck="false"
+      role="combobox" aria-autocomplete="list" aria-controls="sug" aria-expanded="false" aria-label="Meydan ara" ${autofocus ? raw('autofocus') : ''}>
+    <ul id="sug" role="listbox" hidden></ul>
+  </div>`;
+
+// ---------- views ----------
+async function renderPano() {
+  setTitle('Pano');
+  view.innerHTML = val(html`
+    ${searchBox(false)}
+    <div class="section-head"><h2>Favoriler</h2><span class="count">${favs.length}</span>
+      <button class="btn ghost sm" data-action="refresh">${ic.refresh}Yenile</button></div>
+    <div id="favs" class="fav-grid">${grouped(favs, (id) => html`<div class="fav skeleton"><span class="icao">${id}</span></div>`)}</div>
+    <div id="sigs"></div>
+    ${!favs.length ? html`<div class="empty">${ic.star}<p>Henüz favori yok. Arayıp ★ ile ekleyin ya da hızlı başlayın:</p>
+      <div class="chips">${['LTAD', 'LTAC', 'LTFM', 'LTBI', 'LTAE'].map((i) => html`<button class="chip" data-action="fav-add" data-id="${i}">${i}</button>`)}</div></div>` : ''}`);
+  mountSearch(view);
+  loadSigmets().then((l) => { if (l.length && $('#sigs')) $('#sigs').innerHTML = val(sigmetCard(l, 'Türkiye SIGMET')); });
+  if (!favs.length) return setStatus('');
+  await catalogReady;
+  try {
+    const { data, offline } = await api(`/api/wx?ids=${favs.join(',')}`);
+    if (!$('#favs')) return; // user left the page while this loaded
+    const now = new Date();
+    $('#favs').innerHTML = val(grouped(favs, (id) => favCard(id, data.stations[id], now)));
+    setStatus(`${offline ? 'Çevrimdışı — son veri' : 'Güncellendi'} ${hhmmZ(new Date(data.fetchedAt))}`, offline ? 'warn' : '');
+  } catch {
+    if (!$('#favs')) return;
+    $('#favs').innerHTML = val(html`<div class="empty err">${ic.warn}<p>Veri alınamadı. Bağlantınızı kontrol edin.</p></div>`);
+    setStatus('Bağlantı hatası', 'err');
+  }
+}
+
+// ---- Favoriler: ordered list, remove + reorder ----
+let favWx = {};
+function paintFavs() {
+  const box = $('#favlist');
+  if (!box) return;
+  $('#favcount').textContent = favs.length;
+  const now = new Date();
+  const names = [...new Set(favs.map(grpOf).filter(Boolean))];
+  box.innerHTML = val(favs.length ? grouped(favs, (id, i) => {
+    const m = favWx[id] && latest(favWx[id].metar, now);
+    const d = m && decodeMetar(m);
+    const canUp = i > 0 && grpOf(favs[i - 1]) === grpOf(id);
+    const canDown = i < favs.length - 1 && grpOf(favs[i + 1]) === grpOf(id);
+    return html`<li class="frow">
+      ${favBtn(id)}
+      <a class="frow-main" href="#/ap/${id}"><span class="icao">${id}</span>
+        <span class="frow-name">${catalog[id]?.name || ''} ${milBadge(catalog[id])}</span>
+        ${catBadge(d && categoryOf(d))}${ic.next}</a>
+      <select class="grp-sel" data-grp="${id}" aria-label="${id} grubu">
+        <option value="" ${grpOf(id) ? '' : raw('selected')}>Grupsuz</option>
+        ${names.map((n) => html`<option value="${n}" ${grpOf(id) === n ? raw('selected') : ''}>${n}</option>`)}
+        <option value="__new">＋ Yeni grup…</option>
+      </select>
+      <span class="frow-move">
+        <button class="icon-btn" data-action="move" data-id="${id}" data-d="-1" ${canUp ? '' : raw('disabled')} aria-label="${id} yukarı taşı">${ic.up}</button>
+        <button class="icon-btn" data-action="move" data-id="${id}" data-d="1" ${canDown ? '' : raw('disabled')} aria-label="${id} aşağı taşı">${ic.down}</button>
+      </span></li>`;
+  }, true) : html`<li class="empty">${ic.star}<p>Favori listeniz boş. Aramadan ya da meydan sayfasındaki ★ düğmesinden ekleyin:</p>
+      <div class="chips">${['LTAD', 'LTAC', 'LTFM', 'LTBI', 'LTAE'].map((i) => html`<button class="chip" data-action="fav-add" data-id="${i}">+ ${i}</button>`)}</div></li>`);
+}
+
+async function renderFavs() {
+  setTitle('Favoriler');
+  view.innerHTML = val(html`
+    ${searchBox(false)}
+    <div class="section-head"><h2>Favoriler</h2><span class="count" id="favcount">${favs.length}</span>
+      <button class="btn ghost sm" data-action="clear-favs">Tümünü kaldır</button></div>
+    <p class="muted small">Pano'daki kartlar bu sırayla gösterilir; oklarla düzenleyebilirsiniz.</p>
+    <ul id="favlist" class="card flist"></ul>`);
+  mountSearch(view);
+  paintFavs();
+  if (!favs.length) return setStatus('');
+  await catalogReady;
+  try {
+    favWx = (await api(`/api/wx?ids=${favs.join(',')}`)).data.stations;
+    paintFavs();
+    setStatus('');
+  } catch { setStatus('Kategori bilgisi alınamadı', 'err'); }
+}
+
+function favCard(id, st, now) {
+  const info = catalog[id];
+  const m = st && latest(st.metar, now);
+  const d = m && decodeMetar(m);
+  const t = m && obsDate(m, now);
+  const min = t ? (now - t) / 60000 : null;
+  const ceil = d && ceiling(d);
+  const taf = st?.taf?.length ? sortByTime(st.taf, now)[0] : null;
+  const fc = taf && tafAt(decodeTaf(taf), now)?.prevailing.d;
+  const fcat = fc && categoryOf(fc);
+  return html`
+    <a class="fav c-${(d && categoryOf(d)) || 'NA'}" href="#/ap/${id}">
+      <div class="fav-top"><span class="icao">${id}</span>${milBadge(info)}${catBadge(d && categoryOf(d), false, min > STALE_MIN)}</div>
+      <div class="fav-name">${info?.name || ''}</div>
+      ${st?.error ? html`<div class="fav-msg err">${ic.warn}Kaynak hatası</div>`
+        : !d ? html`<div class="fav-msg">Güncel METAR yok${info?.mil ? ' — meydan kapalı olabilir' : ''}</div>`
+        : html`<dl class="fav-stats">
+            <div><dt>Rüzgâr</dt><dd>${windText(d.wind)}</dd></div>
+            <div><dt>Görüş</dt><dd>${visText(d.vis)}</dd></div>
+            <div><dt>Tavan</dt><dd>${ceil != null ? altText(ceil) : d.cavok ? 'CAVOK' : '—'}</dd></div>
+            <div><dt>Sıc.</dt><dd>${d.temp != null ? `${d.temp}°C` : '—'}</dd></div>
+            <div><dt>QNH</dt><dd>${d.qnh ? pressText(d.qnh) : '—'}</dd></div>
+          </dl>
+          ${breaches(d).length ? html`<div class="fav-br">${ic.warn}${breaches(d).map((b) => b.text).join(' · ')}</div>` : ''}
+          ${d.wx.length ? html`<div class="fav-wx">${d.wx.map(wxText).join(', ')}</div>` : ''}`}
+      <div class="fav-foot">${t ? html`<span class="${min > STALE_MIN ? 'stale' : ''}">${hhmmZ(t)} · ${ageText(now - t)}</span>` : html`<span></span>`}
+        ${fcat ? html`<span class="fc" title="TAF tahmini: şu an için beklenen kategori">Tahmin ${catBadge(fcat)}</span>` : ''}</div>
+    </a>`;
+}
+
+async function renderDetail(id) {
+  setTitle(id);
+  view.innerHTML = val(html`<div class="detail-top"><a class="btn ghost sm" href="#/">${ic.back}Pano</a></div><div class="loading">${id} yükleniyor…</div>`);
+  const [wx, info] = await Promise.all([api(`/api/wx?ids=${id}&hours=24`).catch(() => null), airport(id)]);
+  if (location.hash !== `#/ap/${id}`) return; // user navigated away meanwhile
+  const now = new Date();
+  const st = wx?.data.stations[id];
+  const metars = st ? sortByTime(st.metar, now) : [];
+  const m = metars[0];
+  const d = m && decodeMetar(m);
+  const t = m && obsDate(m, now);
+  const taf = st ? sortByTime(st.taf, now)[0] : null;
+  const tafD = taf && decodeTaf(taf);
+  const min = t ? (now - t) / 60000 : null;
+  const elev = info?.elev ?? null;
+  brief = d ? briefText(id, info, m, d, taf, t) : '';
+
+  view.innerHTML = val(html`
+    <div class="detail-top">
+      <a class="btn ghost sm" href="#/">${ic.back}Pano</a>
+      <span class="spacer"></span>
+      ${brief ? html`<button class="btn ghost sm" data-action="share">${ic.share}Paylaş</button>` : ''}
+      <button class="btn ghost sm" data-action="refresh">${ic.refresh}Yenile</button>
+    </div>
+
+    <section class="hero card">
+      <div class="hero-top">
+        <div class="hero-id"><h1>${id}</h1>${info?.iata ? html`<span class="tag">${info.iata}</span>` : ''}${milBadge(info)}</div>
+        <div class="hero-act">${catBadge(d && categoryOf(d), true, min > STALE_MIN)}${favBtn(id, true)}</div>
+      </div>
+      <div class="hero-main">
+        <div class="hero-name">${info?.name || 'Bilinmeyen meydan'}</div>
+        <div class="hero-meta">
+          ${t ? html`<span>Rasat <b>${hhmmZ(t)}</b> <span class="${min > STALE_MIN ? 'stale' : 'muted'}">${ageText(now - t)}</span></span>` : ''}
+          ${info ? html`<span class="muted">${ic.sun} ${sunNote(info, now)}</span>` : ''}
+          ${st?.source ? html`<span class="muted">Kaynak: ${st.source}${wx.offline ? ' (çevrimdışı kopya)' : ''}</span>` : ''}
+        </div>
+      </div>
+    </section>
+
+    <div id="sigslot"></div>
+    <div id="altslot"></div>
+    ${!wx ? html`<div class="empty err">${ic.warn}<p>Veri alınamadı.</p></div>`
+      : st?.error ? html`<div class="empty err">${ic.warn}<p>Kaynak hatası: ${st.error}</p></div>`
+      : !d ? html`<div class="empty">${ic.info}<p>Son 24 saatte METAR yok${info?.mil ? '. Askeri meydanlar yalnız çalışma saatlerinde rapor verir.' : '.'}</p></div>`
+      : html`${min > STALE_MIN ? staleBanner(now - t, info?.mil) : ''}${metarBlock(m, d, info, now)}`}
+
+    ${taf ? tafBlock(taf, tafD) : ''}
+    ${tafD && d ? compareBlock(tafD, d, now) : ''}
+    ${chartsBlock(metars, now)}
+    ${metars.length > 1 ? historyBlock(metars, now) : ''}
+    ${info ? airportBlock(info, now) : ''}
+    ${notamCard(id)}`);
+  foldCards();
+  if (d && RANK[categoryOf(d)] >= 2) loadAlternates(id, info?.lat != null ? info : catalog[id]);
+  if (info?.lat != null) loadSigmets().then((l) => {
+    const hit = l.filter((g) => inPoly(info.lat, info.lon, g.coords));
+    if (hit.length && location.hash === `#/ap/${id}` && $('#sigslot')) $('#sigslot').innerHTML = val(sigmetCard(hit, `${id} bölgesinde SIGMET`));
+  });
+  setStatus(wx?.offline ? 'Çevrimdışı — son veri gösteriliyor' : `Güncellendi ${hhmmZ(new Date())}`, wx?.offline ? 'warn' : '');
+}
+
+const staleBanner = (ms, mil) => html`<div class="stale-banner ${ms > 180 * 60000 ? 'bad' : ''}" role="alert">${ic.warn}<div><b>Bu rasat ${ageText(ms)} alındı</b> — güncel olmayabilir. ${mil ? 'Askeri meydanlar çalışma saati dışında rapor vermez. ' : ''}Hava değişmiş olabilir; kararınızı bu veriye dayandırmayın.</div></div>`;
+// Secondary cards become collapsible (closed unless marked data-fold="open") so the page stays short on a phone.
+function foldCards() {
+  for (const sec of view.querySelectorAll(':scope > section[data-fold]')) {
+    const head = sec.querySelector(':scope > .card-head');
+    if (!head) continue;
+    const det = document.createElement('details');
+    det.className = `${sec.className} fold`;
+    det.open = sec.dataset.fold === 'open';
+    const sum = document.createElement('summary');
+    sum.className = head.className;
+    sum.append(...head.childNodes);
+    head.remove();
+    det.append(sum, ...sec.childNodes);
+    sec.replaceWith(det);
+  }
+}
+let brief = ''; // plain-text briefing of the airport on screen, for the share button
+function briefText(id, info, m, d, taf, t) {
+  const ceil = ceiling(d);
+  return [
+    `${id} ${info?.name || ''}${info?.mil ? ' (askeri)' : ''} · ${hhmmZ(t)}`,
+    [categoryOf(d), windText(d.wind), d.cavok ? 'CAVOK' : `görüş ${visText(d.vis)}`, ceil != null ? `tavan ${altText(ceil)}` : 'tavan yok',
+      d.temp != null ? `${d.temp}/${d.dewp ?? '—'}°C` : '', d.qnh ? `QNH ${pressText(d.qnh)}` : ''].filter(Boolean).join(' · '),
+    '', m, taf ? `\n${taf}` : '', '', 'metnot — bilgilendirme amaçlıdır, resmi brifing değildir.',
+  ].join('\n').replace(/\n{3,}/g, '\n\n');
+}
+let tokens = []; // explanations for the raw METAR currently on screen
+
+function metarBlock(m, d, info, now) {
+  const ceil = ceiling(d);
+  const base = lowestBase(d);
+  const hum = humidity(d.temp, d.dewp);
+  const hz = hazards(d);
+  tokens = explainTokens(m);
+  const ft = altText;
+  return html`
+    <section class="card">
+      <div class="card-head"><h2>METAR${d.type === 'SPECI' ? ' (SPECI)' : ''}</h2>${d.cor ? html`<span class="tag">Düzeltilmiş</span>` : ''}${d.auto ? html`<span class="tag">Otomatik</span>` : ''}
+        <button class="icon-btn" data-action="copy" data-text="${m}" aria-label="METAR'ı kopyala">${ic.copy}</button></div>
+      <div class="raw tokens" role="group" aria-label="METAR grupları — açıklama için dokunun">${tokens.map((x, i) =>
+        html`<button class="tok k-${x.kind}" data-action="tok" data-i="${i}" aria-describedby="tokx">${x.t}</button> `)}</div>
+      <div id="tokx" class="tok-x" aria-live="polite"><span class="muted">Bir gruba dokunun, anlamı burada görünsün.</span></div>
+
+      <div class="hz">${hz.length ? hz.map((h) => html`<span class="hz-chip ${h.lvl}">${ic.warn}${h.text}</span>`) : html`<span class="hz-chip ok">Belirgin risk işareti yok</span>`}</div>
+      <p class="summary">${summaryTR(d)}</p>
+
+      <div class="tiles">
+        <div class="tile wind-tile">
+          ${compass(d.wind, info?.rwy)}
+          <div><div class="t-label">Rüzgâr</div><div class="t-val">${windText(d.wind)}</div>
+                ${d.wind?.from != null ? html`<div class="t-sub">${d.wind.from}°–${d.wind.to}° arası değişken</div>` : ''}</div>
+        </div>
+        ${tile('Görüş', visText(d.vis), d.visDir.length ? `Yönlü min: ${d.visDir.map((v) => `${v.m} m ${v.dir}`).join(', ')}` : d.cavok ? 'CAVOK' : d.vis != null && d.vis < 10000 ? `${d.vis.toLocaleString('tr-TR')} m` : '', 'Yatay görüş mesafesi')}
+        ${tile('Tavan', ceil != null ? ft(ceil) : d.cavok ? 'CAVOK' : 'Yok', ceil != null ? `${Math.round(ceil * 0.3048)} m AGL` : 'BKN/OVC/VV yok',
+          'Tavan: BKN, OVC veya VV bildirilen en alçak katmanın tabanı (yerden). FEW/SCT tavan oluşturmaz.')}
+        ${tile('En alçak bulut tabanı', base != null ? ft(base) : d.cavok ? '5.000 ft+' : '—',
+          base != null ? `${d.clouds.find((c) => c.ft === base)?.cover} · ${Math.round(base * 0.3048)} m AGL` : 'Bulut bildirilmedi', 'Bildirilen tüm katmanlar arasında en alçak taban (FEW dahil).')}
+        ${tile('Sıcaklık / çiy', d.temp != null ? `${d.temp}° / ${d.dewp ?? '—'}°C` : '—', d.dewp != null ? `Fark ${d.temp - d.dewp}° · nem %${hum}` : '')}
+        ${tile('QNH', d.qnh ? pressText(d.qnh) : '—', d.qnh ? pressText(d.qnh).includes('hPa') ? `${(d.qnh * 0.02953).toFixed(2)} inHg` : `${d.qnh} hPa` : '')}
+      </div>
+      ${d.wx.length || d.rvr.length || (d.trend && d.trend !== 'NOSIG') ? html`<div class="metar-notes">
+      ${d.wx.length || d.rvr.length ? html`<ul class="rows">
+        ${d.wx.map((w) => html`<li><span class="code wx ${/TS|FZ|\+|GR|FC|SQ/.test(w) ? 'bad' : ''}">${w}</span><span>${wxText(w)}</span></li>`)}
+        ${d.rvr.map((r) => html`<li><span class="code">RVR ${r.rwy}</span><span>${r.pre === 'P' ? '>' : r.pre === 'M' ? '<' : ''}${r.min} m${r.max ? `–${r.max} m` : ''}${{ U: ' · artıyor', D: ' · azalıyor', N: ' · sabit' }[r.trend] || ''}</span></li>`)}
+      </ul>` : ''}
+      ${d.trend && d.trend !== 'NOSIG' ? trendBlock(d.trend) : ''}
+      </div>` : ''}
+    </section>
+
+    ${cloudBlock(d, info)}
+    ${info?.rwy?.length ? runwayBlock(d, info) : ''}`;
+}
+
+function trendBlock(trend) {
+  const [kind, ...rest] = trend.split(' ');
+  const g = rest.length ? decodeMetar(rest.join(' '), { group: true }) : null;
+  const parts = g ? [g.wind && windText(g.wind), g.cavok ? 'CAVOK' : g.vis != null && visText(g.vis), ...g.wx.map(wxText),
+    ...g.clouds.map((c) => `${c.cover}${c.type}${c.ft != null ? ` taban ${c.ft.toLocaleString('tr-TR')} ft` : ''}`)].filter(Boolean) : [];
+  return html`<div class="sub-head">Trend (önümüzdeki 2 saat)</div><ul class="rows"><li>
+    <span class="code">${kind}</span><span>${TREND_TR[kind] || ''}${parts.length ? html`: <b>${parts.join(' · ')}</b>` : ''}${g ? html` <span class="mono muted small">${rest.join(' ')}</span>` : ''}</span></li></ul>`;
+}
+
+// Layers drawn bottom-up like a sounding: base heights are AGL, MSL shown when elevation is known.
+function cloudBlock(d, info) { // (data-fold: see foldCards)
+  const layers = d.clouds.filter((c) => !/NSC|NCD|SKC|CLR/.test(c.cover));
+  const ceil = ceiling(d);
+  const elev = info?.elev ?? null;
+  const top = Math.max(5000, ...layers.map((c) => (c.ft ?? 0) + 1500));
+  // shortcut: square-root scale so low layers (what matters for landing) get room; switch to a real axis if layers above FL250 matter.
+  const GROUND = 30;
+  const ROW = 46;
+  const H = Math.min(440, 120 + layers.length * 60);
+  const span = H - GROUND - ROW;
+  // y = bottom edge of a 40px layer box; its centre (y + 20) marks the base height, axis labels align to it.
+  const y = (ft) => GROUND + Math.sqrt(Math.max(ft, 0) / top) * span;
+  // Keep labels apart: each layer at least one row above the one below, without leaving the chart.
+  const pos = [];
+  layers.forEach((c, i) => { pos[i] = Math.max(y(c.ft ?? 0), i ? pos[i - 1] + ROW : GROUND); });
+  for (let i = pos.length - 1; i >= 0; i--) pos[i] = Math.min(pos[i], H - ROW - (pos.length - 1 - i) * ROW);
+  return html`
+    <section class="card" data-fold="closed">
+      <div class="card-head"><h2>Bulut katmanları</h2><span class="muted small">Yükseklikler bulut <b>tabanı</b>, yerden (AGL)</span></div>
+      ${!layers.length ? html`<p class="muted">${d.cavok ? 'CAVOK: 5.000 ft altında bulut yok.' : d.clouds[0] ? COVER_TR[d.clouds[0].cover] : 'Bulut bildirilmedi.'}</p>` : html`
+      <div class="sky" style="height:${H}px">
+        <div class="sky-axis">${[0.1, 0.4, 1].map((f) => html`<span style="bottom:${y(top * f) + 20 - 7}px">${(Math.round((top * f) / 500) * 500).toLocaleString('tr-TR')} ft</span>`)}</div>
+        <div class="sky-col">
+          ${layers.map((c, i) => html`
+            <div class="layer cov-bg-${c.cover} ${c.ft === ceil && /BKN|OVC|VV/.test(c.cover) ? 'is-ceil' : ''}" style="bottom:${pos[i]}px">
+              <span class="octas" aria-hidden="true">${Array.from({ length: 8 }, (_, i) => html`<i class="${i < octas(c.cover) ? 'on' : ''}"></i>`)}</span>
+              <span class="l-code">${c.cover}${c.type}</span>
+              <span class="l-txt">${(COVER_TR[c.cover] || c.cover)}${c.type ? ` · ${cloudTypeText(c.type)}` : ''}</span>
+              <span class="l-alt">taban <b>${c.ft != null ? altText(c.ft) : '///'}</b>${c.ft != null && elev != null ? html`<small>${altText(c.ft + elev)} MSL</small>` : ''}</span>
+              ${c.ft === ceil && /BKN|OVC|VV/.test(c.cover) ? html`<span class="tag ceil-tag">TAVAN</span>` : ''}
+            </div>`)}
+          <div class="ground">Meydan${elev != null ? ` · ${elev.toLocaleString('tr-TR')} ft MSL` : ''}</div>
+        </div>
+      </div>`}
+      <p class="muted small">FEW/SCT tavan oluşturmaz; tavan, BKN/OVC/VV bildirilen en alçak katmanın tabanıdır.</p>
+    </section>`;
+}
+
+const tile = (label, v, sub, help) => html`<div class="tile" ${help ? raw(`title="${esc(help)}"`) : ''}><div class="t-label">${label}${help ? html` <span class="help" aria-label="${help}">?</span>` : ''}</div><div class="t-val">${v}</div><div class="t-sub">${sub}</div></div>`;
+
+function compass(w, rwys = []) {
+  const P = (deg, r) => [r * Math.sin((deg * Math.PI) / 180), -r * Math.cos((deg * Math.PI) / 180)].map((n) => n.toFixed(1));
+  const ticks = Array.from({ length: 36 }, (_, i) => {
+    const [a, b] = [P(i * 10, 46), P(i * 10, i % 9 ? 43 : 40)];
+    return `<line x1="${a[0]}" y1="${a[1]}" x2="${b[0]}" y2="${b[1]}" class="tick"/>`;
+  }).join('');
+  const labels = [['K', 0], ['D', 90], ['G', 180], ['B', 270]].map(([l, deg]) => { const [x, y] = P(deg, 33); return `<text x="${x}" y="${y}" class="cl">${l}</text>`; }).join('');
+  const runways = (rwys || []).map((r) => { const e = runwayEnds(r)[0]; return e ? `<rect x="-3.5" y="-20" width="7" height="40" rx="1" class="rwy" transform="rotate(${e.hdg})"/>` : ''; }).join('');
+  // Runway numbers sit at the ends of the bar: a number is painted at the threshold you land on, i.e. opposite its own heading.
+  // Parallel runways share one bar, so 21L and 21R merge into a single label (21L/R).
+  const byHdg = new Map();
+  for (const r of rwys || []) for (const e of runwayEnds(r)) byHdg.set(Math.round(e.hdg), [...(byHdg.get(Math.round(e.hdg)) || []), e.id]);
+  const rwLabels = [...byHdg].map(([hdg, ids]) => {
+    const letters = ids.map((x) => x.replace(/^\d+/, '')).filter(Boolean);
+    const [x, y] = P((hdg + 180) % 360, 27);
+    return `<text x="${x}" y="${y}" class="rwl">${ids[0].match(/^\d+/)?.[0] ?? ids[0]}${letters.join('/')}</text>`;
+  }).join('');
+  let arrow = '';
+  if (w?.from != null) {
+    const [a, b] = [P(w.from, 50), P(w.to, 50)];
+    const large = ((w.to - w.from + 360) % 360) > 180 ? 1 : 0;
+    arrow += `<path d="M${a[0]} ${a[1]} A50 50 0 ${large} 1 ${b[0]} ${b[1]}" class="vsec"/>`;
+  }
+  if (w?.dir != null && w.spd) {
+    const [x1, y1] = P(w.dir, 50);
+    const [x2, y2] = P(w.dir, 12);
+    arrow += `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" class="arrow"/><polygon points="0,-12 -5,-22 5,-22" class="arrow-head" transform="rotate(${w.dir})"/>`;
+  }
+  return raw(`<svg class="compass" viewBox="-56 -56 112 112" role="img" aria-label="Rüzgâr ${w?.dir ?? 'değişken'} derece">
+    <circle r="46" class="ring"/>${ticks}${runways}${rwLabels}${labels}${arrow}<circle r="2.5" class="hub"/></svg>`);
+}
+
+function runwayBlock(d, info) {
+  const w = d.wind;
+  const ends = info.rwy.flatMap((r) => runwayEnds(r).map((e) => ({ ...e, rwy: r })));
+  const usable = w?.dir != null && w.spd > 0;
+  if (!usable) return ''; // calm or variable wind: the wind tile already says it
+  const rows = usable ? ends.map((e) => ({ ...e, c: windComponents(w.dir, w.spd, e.hdg), g: w.gust ? windComponents(w.dir, w.gust, e.hdg) : null })) : [];
+  const best = rows.length ? rows.reduce((a, b) => (b.c.head > a.c.head ? b : a)) : null;
+  return html`
+    <section class="card" data-fold="open">
+      <div class="card-head"><h2>Pist ve rüzgâr bileşenleri</h2><span class="muted small">yan rüzgâr limiti ${spdText(settings.xw)}</span></div>
+      ${html`<table class="rwy-table"><thead><tr><th>Pist</th><th>Yön</th><th>Karşı / kuyruk</th><th>Yan</th></tr></thead><tbody>
+          ${rows.map((r) => html`<tr class="${r === best ? 'best' : ''}">
+            <td><b>${r.id}</b>${r === best ? html` <span class="tag good">uygun</span>` : ''}</td>
+            <td class="mono">${String(r.hdg).padStart(3, '0')}°</td>
+            <td class="${r.c.head < 0 ? 'bad' : ''}">${r.c.head < 0 ? `${spdText(-r.c.head)} kuyruk` : `${spdText(r.c.head)} karşı`}${r.g ? html` <span class="muted">(G ${spdText(Math.abs(r.g.head))})</span>` : ''}</td>
+            <td class="${Math.abs(r.g?.cross ?? r.c.cross) > settings.xw ? 'bad' : ''}">${spdText(Math.abs(r.c.cross))} ${r.c.cross === 0 ? '' : r.c.cross > 0 ? 'sağdan' : 'soldan'}${r.g ? html` <span class="muted">(G ${spdText(Math.abs(r.g.cross))})</span>` : ''}${Math.abs(r.g?.cross ?? r.c.cross) > settings.xw ? html` <span class="tag bad-tag">limit aşıldı</span>` : ''}</td>
+          </tr>`)}</tbody></table>`}
+    </section>`;
+}
+
+// Forecast for this hour next to what was actually observed.
+function compareBlock(tafD, d, now) {
+  const at = tafAt(tafD, now);
+  if (!at) return '';
+  const fc = at.prevailing.d;
+  const c = compareTaf(fc, d);
+  const kindTR = { BASE: 'ana tahmin', FM: 'FROM', BECMG: 'BECMG' };
+  const verdict = { same: ['good', 'Gözlem tahminle uyumlu'], worse: ['bad-tag', 'Gözlem tahminden kötü'], better: ['good', 'Gözlem tahminden iyi'] }[c.verdict];
+  const cl = (x) => (x == null ? '—' : altText(x));
+  const row = (label, f, o, off) => html`<tr class="${off ? 'off' : ''}"><th scope="row">${label}</th><td>${f}</td><td>${o}</td></tr>`;
+  return html`
+    <section class="card" data-fold="closed">
+      <div class="card-head"><h2>Tahmin ve gözlem</h2><span class="tag ${verdict[0]}">${verdict[1]}</span></div>
+      <p class="muted small">TAF'ın şu an geçerli bölümü (${kindTR[at.prevailing.kind]}${at.temporary.length ? ` + ${at.temporary.map((p) => p.kind).join(', ')} geçici` : ''}) ile son METAR karşılaştırılıyor.</p>
+      <table class="cmp"><thead><tr><th></th><th>Tahmin</th><th>Gözlem</th></tr></thead><tbody>
+        ${row('Kategori', catBadge(c.fcat), catBadge(c.ocat), c.verdict !== 'same')}
+        ${row('Rüzgâr', windText(fc.wind), windText(d.wind), (c.dirDiff ?? 0) > 60 || Math.abs(c.windSpdDiff ?? 0) >= 10)}
+        ${row('Görüş', fc.cavok ? 'CAVOK' : visText(fc.vis), d.cavok ? 'CAVOK' : visText(d.vis), false)}
+        ${row('Tavan', cl(c.fcCeil), cl(c.ocCeil), c.fcCeil !== c.ocCeil && Math.abs((c.fcCeil ?? 9e4) - (c.ocCeil ?? 9e4)) >= 1000)}
+      </tbody></table>
+      ${at.temporary.map((p) => html`<p class="small">${p.kind} ${tafTime(p.from)}–${tafTime(p.to)}: <b>${[windText(p.d.wind), visText(p.d.vis), ...p.d.wx.map(wxText)].join(' · ')}</b></p>`)}
+    </section>`;
+}
+
+function tafBlock(taf, t) {
+  const kindTR = { BASE: 'Ana', FM: 'FROM', BECMG: 'BECMG', TEMPO: 'TEMPO' };
+  return html`
+    <section class="card" data-fold="open">
+      <div class="card-head"><h2>TAF</h2>${t?.amd ? html`<span class="tag">${t.amd === 'AMD' ? 'Değiştirilmiş' : 'Düzeltilmiş'}</span>` : ''}
+        ${t?.from ? html`<span class="muted small">Geçerlilik ${tafTime(t.from)} – ${tafTime(t.to)}</span>` : ''}
+        <button class="icon-btn" data-action="copy" data-text="${taf}" aria-label="TAF'ı kopyala">${ic.copy}</button></div>
+      <pre class="raw taf">${taf}</pre>
+      ${t?.nil ? html`<p class="muted">TAF yayınlanmadı (NIL) — meydan kapalı olabilir.</p>`
+        : t ? html`<ol class="timeline">${t.periods.map((p) => html`
+          <li class="${/TEMPO|PROB/.test(p.kind) ? 'temp' : ''}">
+            <div class="tl-time"><span class="tag ${p.kind === 'BASE' ? '' : 'kind'}">${kindTR[p.kind] || p.kind}</span><span class="mono">${tafTime(p.from)}${p.to ? ` – ${tafTime(p.to)}` : '’dan itibaren'}</span></div>
+            <div class="tl-body">${catBadge(p.cat)}<span>${[windText(p.d.wind), p.d.cavok ? 'CAVOK' : visText(p.d.vis), ...p.d.wx.map(wxText), p.d.cavok ? '' : cloudsShort(p.d)].filter((x) => x && x !== '—').join(' · ')}</span></div>
+          </li>`)}</ol>` : ''}
+    </section>`;
+}
+
+function historyBlock(metars, now) {
+  return html`
+    <section class="card" data-fold="closed">
+      <div class="card-head"><h2>Rasat geçmişi</h2><span class="muted small">${metars.length} rasat</span></div>
+      <div class="table-wrap"><table class="hist"><thead><tr><th>Saat</th><th>Kat.</th><th>Rüzgâr</th><th>Görüş</th><th class="hide-sm">Bulut</th><th class="hide-sm">Sıc./Çiy</th><th class="hide-sm">QNH</th><th class="hide-sm">Hadise</th></tr></thead><tbody>
+      ${metars.map((m) => {
+        const d = decodeMetar(m);
+        const t = obsDate(m, now);
+        return html`<tr title="${m}"><td class="mono">${t ? hhmmZ(t) : ''}${d.type === 'SPECI' ? html` <span class="tag">SPECI</span>` : ''}</td><td>${catBadge(categoryOf(d))}</td>
+          <td class="mono">${windText(d.wind)}</td><td>${visText(d.vis)}</td><td class="mono small hide-sm">${cloudsShort(d)}</td>
+          <td class="mono hide-sm">${d.temp ?? '—'}/${d.dewp ?? '—'}</td><td class="mono hide-sm">${d.qnh ?? '—'}</td><td class="small hide-sm">${d.wx.join(' ')}</td></tr>`;
+      })}</tbody></table></div>
+    </section>`;
+}
+
+// "Günbatımına 2 sa 14 dk" style note for the station's sky right now.
+function sunNote(s, now) {
+  if (s.lat == null) return '';
+  const day = (off) => sunTimes(new Date(now.getTime() + (s.lon / 15) * 36e5 + off * 864e5), s.lat, s.lon);
+  const [today, tomorrow] = [day(0), day(1)];
+  const dur = (ms) => { const m = Math.round(ms / 60000); return `${Math.floor(m / 60)} sa ${m % 60} dk`; };
+  if (!today?.rise || !today?.set) return '';
+  if (now < today.rise) return `Gündoğumuna ${dur(today.rise - now)}`;
+  if (now < today.set) return `Günbatımına ${dur(today.set - now)}`;
+  return tomorrow?.rise ? `Gündoğumuna ${dur(tomorrow.rise - now)}` : '';
+}
+
+function airportBlock(s, now) {
+  // Use the station's local (solar) date, not the UTC date: after local midnight show the new day.
+  const sun = s.lat != null ? sunTimes(new Date(now.getTime() + (s.lon / 15) * 36e5), s.lat, s.lon) : null;
+  const tr = s.id.startsWith('LT');
+  const surf = { H: 'Sert zemin', A: 'Asfalt', C: 'Beton', G: 'Çim', T: 'Çim', W: 'Su', D: 'Toprak' };
+  const dim = (x) => { const [l, w] = (x || '').split('x').map(Number); return l ? `${l.toLocaleString('tr-TR')} × ${w} ft (${Math.round(l * 0.3048).toLocaleString('tr-TR')} m)` : ''; };
+  return html`
+    <section class="card" data-fold="closed">
+      <div class="card-head"><h2>Meydan bilgisi</h2></div>
+      <div class="kv">
+        ${s.lat != null ? html`<div><span>Koordinat</span><b class="mono">${s.lat.toFixed(3)}°, ${s.lon.toFixed(3)}°</b></div>` : ''}
+        ${s.elev != null ? html`<div><span>Rakım</span><b>${s.elev.toLocaleString('tr-TR')} ft · ${Math.round(s.elev * 0.3048).toLocaleString('tr-TR')} m</b></div>` : ''}
+        ${sun ? html`<div class="wide"><span>${ic.sun} Gündoğumu – günbatımı</span><b>${tr ? `${hhmmTR(sun.rise)} – ${hhmmTR(sun.set)} TR` : `${hhmmZ(sun.rise)} – ${hhmmZ(sun.set)}Z`}</b>${tr ? html`<small class="muted">${hhmmZ(sun.rise)} – ${hhmmZ(sun.set)}Z</small>` : ''}</div>` : ''}
+      </div>
+      ${s.rwy?.length ? html`<div class="sub-head">Pistler</div><ul class="rows">${s.rwy.map((r) => html`
+        <li><span class="code">${r.id}</span><span>${dim(r.dim)}</span><span class="right muted">${surf[r.surf] || r.surf || ''}</span></li>`)}</ul>` : ''}
+      ${s.freqs ? html`<div class="sub-head">Frekanslar</div><div class="chips">${s.freqs.split(';').map((f) => { const [n, v] = f.split(','); return html`<span class="chip static"><b>${n}</b> ${v}</span>`; })}</div>` : ''}
+      <p class="muted small">Kaynak: aviationweather.gov. Uçuştan önce AIP/NOTAM ile doğrulayın.</p>
+    </section>`;
+}
+
+let listKind = 'all';
+let paintList = null;
+
+async function renderList() {
+  setTitle('Meydanlar');
+  await catalogReady;
+  const list = Object.values(catalog);
+  view.innerHTML = val(html`
+    <div class="section-head"><h2>Türkiye meydanları</h2><span class="count">${list.length}</span></div>
+    <div class="filters">
+      <input id="lf" type="search" placeholder="Filtrele…" aria-label="Meydan filtrele" autocomplete="off">
+      <div class="seg" role="group" aria-label="Tür">${[['all', 'Tümü'], ['mil', 'Askeri'], ['civ', 'Sivil']].map(([k, l], i) => html`<button data-action="seg" data-k="${k}" aria-pressed="${i === 0}">${l}</button>`)}</div>
+    </div>
+    <ul id="aplist" class="ap-list"></ul>`);
+  listKind = 'all';
+  const paint = (paintList = () => {
+    const q = norm($('#lf').value.trim());
+    const rows = list.filter((s) => (listKind === 'all' || (listKind === 'mil') === !!s.mil) && (!q || norm(`${s.id} ${s.iata || ''} ${s.name} ${s.site}`).includes(q)));
+    $('#aplist').innerHTML = val(rows.map((s) => html`<li><a href="#/ap/${s.id}"><span class="icao">${s.id}</span><span class="ap-name">${s.name}<small>${s.site}</small></span>${milBadge(s)}<span class="muted small">${s.elev?.toLocaleString('tr-TR')} ft</span></a>${favBtn(s.id)}</li>`));
+  });
+  $('#lf').addEventListener('input', paint);
+  paint();
+  setStatus('');
+}
+
+let installEv = null; // Chrome/Edge/Android install prompt, saved for the button on the Bilgi page
+addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); installEv = e; if (location.hash === '#/info') renderInfo(); });
+addEventListener('appinstalled', () => { installEv = null; toast('Uygulama yüklendi'); });
+const standalone = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone;
+
+function renderInfo() {
+  setTitle('Bilgi');
+  view.innerHTML = val(html`
+    ${standalone() ? '' : html`<section class="card">
+      <div class="card-head"><h2>Ana ekrana ekle</h2></div>
+      ${installEv ? html`<button class="btn primary sm" data-action="install">Uygulamayı yükle</button>`
+        : html`<p class="muted">iPhone/iPad: Safari’de Paylaş → <b>Ana Ekrana Ekle</b>. Android/Chrome: menü → <b>Uygulamayı yükle</b>. Yüklenince tam ekran açılır ve çevrimdışı da çalışır.</p>`}
+    </section>`}
+    <section class="card">
+      <div class="card-head"><h2>Ayarlar</h2></div>
+      <label class="switch"><input type="checkbox" data-action="auto" ${settings.autoRefresh ? raw('checked') : ''}><span>5 dakikada bir otomatik yenile</span></label>
+      <label class="switch"><input type="checkbox" data-action="alerts" ${settings.alerts ? raw('checked') : ''}><span>Favoriler için uyarı (IFR’a düşme, oraj, kuvvetli rüzgâr, kendi eşiklerin)<small class="muted block">Uygulama açıkken kontrol edilir; kapalıyken bildirim gelmez.</small></span></label>
+      <div class="prefs">
+        ${[['theme', 'Tema', [['auto', 'Sistem'], ['dark', 'Koyu'], ['light', 'Açık']]],
+          ['speed', 'Rüzgâr hızı', [['kt', 'knot'], ['kmh', 'km/sa'], ['ms', 'm/s']]],
+          ['alt', 'Yükseklik', [['ft', 'feet'], ['m', 'metre']]],
+          ['press', 'Basınç', [['hPa', 'hPa'], ['inHg', 'inHg']]]].map(([k, label, opts]) => html`
+          <label class="pref"><span>${label}</span><select data-pref="${k}">${opts.map(([v, l]) => html`<option value="${v}" ${settings[k] === v ? raw('selected') : ''}>${l}</option>`)}</select></label>`)}
+        ${[['wind', 'Rüzgâr/hamle eşiği (kt)'], ['vis', 'Görüş eşiği (m)'], ['ceil', 'Tavan eşiği (ft)']].map(([k, l]) => html`<label class="pref"><span>${l}</span><input type="number" min="0" step="${k === 'wind' ? 1 : 100}" inputmode="numeric" data-th="${k}" placeholder="kapalı" value="${settings.th?.[k] || ''}"></label>`)}
+        <label class="pref"><span>Yan rüzgâr limiti (kt)</span><input type="number" min="1" max="60" inputmode="numeric" data-pref="xw" value="${settings.xw}"></label>
+      </div>
+      <button class="btn ghost sm" data-action="clear-favs">Favorileri temizle</button>
+    </section>
+    <section class="card">
+      <div class="card-head"><h2>Veri kaynakları</h2></div>
+      <ul class="rows">
+        <li><span class="code">LT**</span><span>MGM Hezarfen RASAT — METAR, SPECI, TAF (askeri meydanlar dahil)</span></li>
+        <li><span class="code">Diğer</span><span>NOAA aviationweather.gov — METAR, TAF, meydan/pist bilgisi</span></li>
+        <li><span class="code">SIGMET</span><span>NOAA AWC uluslararası SIGMET (LTAA / LTBB FIR)</span></li>
+        <li><span class="code">Güneş</span><span>Cihazda hesaplanır (NOAA güneş denklemi)</span></li>
+      </ul>
+      <p class="muted small">Veriler 5 dakika önbellekte tutulur. Çevrimdışıyken son alınan veri gösterilir ve bu açıkça belirtilir.</p>
+    </section>
+    <section class="card warn-card">
+      <div class="card-head"><h2>${ic.warn} Sorumluluk reddi</h2></div>
+      <p>Bu uygulama bilgilendirme amaçlıdır; operasyonel kullanım için değildir ve resmi meteoroloji brifingi, AIP veya NOTAM'ın yerini tutmaz. Uçuş kararları için yetkili kaynakları kullanın.</p>
+    </section>`);
+  setStatus('');
+}
+
+// ---------- SIGMET (Türkiye FIR) ----------
+const HAZ_TR = { TS: 'Oraj', TURB: 'Türbülans', ICE: 'Buzlanma', VA: 'Volkanik kül', MTW: 'Dağ dalgası', TC: 'Tropik siklon', DS: 'Toz fırtınası', SS: 'Kum fırtınası', RDOACT: 'Radyoaktif bulut' };
+const QUAL_TR = { SEV: 'Şiddetli', EMBD: 'Gömülü', OBSC: 'Görünmeyen', FRQ: 'Sık', HVY: 'Yoğun', ISOL: 'Tek tük', OCNL: 'Ara sıra' };
+const DIR8 = { N: 'kuzey', NE: 'kuzeydoğu', E: 'doğu', SE: 'güneydoğu', S: 'güney', SW: 'güneybatı', W: 'batı', NW: 'kuzeybatı' };
+const flText = (ft) => (ft == null ? '' : ft >= 18000 ? `FL${String(Math.round(ft / 100)).padStart(3, '0')}` : altText(ft));
+
+let sigmetMemo = null;
+function loadSigmets() {
+  if (!sigmetMemo || Date.now() - sigmetMemo.t > 5 * 60 * 1000) sigmetMemo = { t: Date.now(), p: api('/api/sigmet').then((r) => r.data.sigmets).catch(() => []) };
+  return sigmetMemo.p;
+}
+
+const sigmetItem = (g) => html`<li class="sig">
+  <div class="sig-top"><span class="tag bad-tag">${HAZ_TR[g.hazard] || g.hazard}</span>
+    <b>${QUAL_TR[g.qualifier] || g.qualifier || ''}</b>
+    <span class="muted small">${g.base != null || g.top != null ? `${flText(g.base ?? 0)} – ${flText(g.top)}` : ''}</span></div>
+  <div class="small muted">${g.fir} FIR · ${hhmmTR(new Date(g.to * 1000))} TR’ye kadar${g.spd && g.spd !== '0' && DIR8[g.dir] ? ` · ${DIR8[g.dir]} yönüne ${g.spd} kt hızla ilerliyor` : ''}${g.chng === 'INTSF' ? ' · şiddetleniyor' : g.chng === 'WKN' ? ' · zayıflıyor' : ''}</div>
+  <details><summary class="small">Ham metin</summary><pre class="raw">${g.raw}</pre></details></li>`;
+
+function sigmetCard(list, title) {
+  return html`<section class="card warn-card"><div class="card-head"><h2>${ic.warn} ${title}</h2><span class="count">${list.length}</span></div>
+    <ul class="sigs">${list.map(sigmetItem)}</ul><p class="muted small">Kaynak: NOAA AWC uluslararası SIGMET. Resmi brifing yerine geçmez.</p></section>`;
+}
+
+// ---------- NOTAM ----------
+// No free, keyless NOTAM feed exists for Türkiye, so link out to the official search instead of showing stale or invented data.
+const notamCard = (id) => html`<section class="card" data-fold="closed"><div class="card-head"><h2>NOTAM</h2></div>
+  <p class="muted">NOTAM verisi uygulamada gösterilmiyor: ücretsiz ve anahtarsız resmî bir kaynak yok. ${id} için resmî kaynaktan bakın:</p>
+  <div class="chips"><a class="chip" target="_blank" rel="noopener" href="https://notams.aim.faa.gov/notamSearch/">${ic.ext} FAA NOTAM Search</a>
+  <a class="chip" target="_blank" rel="noopener" href="https://www.dhmi.gov.tr">${ic.ext} DHMİ (AIS)</a></div></section>`;
+
+const breaches = (d) => breachesOf(d, settings.th);
+
+// ---------- Harita ----------
+// Province borders: tr-iller.js is pre-projected with the MAP constants in mapkit.js.
+const LAYERS = [['cat', 'Kategori'], ['wind', 'Rüzgâr'], ['vis', 'Görüş'], ['ceil', 'Tavan']];
+const LAYER_LEG = {
+  cat: CLS, wind: ['< 15 kt', '15–24 kt', '25–34 kt', '≥ 35 kt'], vis: ['≥ 5 km', '3–5 km', '1,5–3 km', '< 1,5 km'],
+  ceil: ['≥ 3.000 ft / yok', '1.000–2.999 ft', '500–999 ft', '< 500 ft'],
+};
+let mapWx = {};
+let mapInfo = {}; // id → { d, t, old, cls, prevCls } for the stations drawn
+let ilOf = {}; // station id → index into ILLER
+let mapLayer = 'cat';
+let mapCtl = {}; // pan/zoom controller of the map on screen
+
+// Which province polygon holds each station? Ask the browser's own hit test; probe a few px around for coastal points the simplified outline misses.
+function locateStations(list) {
+  const paths = [...document.querySelectorAll('#map .il')];
+  for (const s of list) {
+    const [x, y] = [+mx(s.lon), +my(s.lat)];
+    let i = -1;
+    for (const r of [0, 4, 8, 14]) {
+      for (let a = 0; a < (r ? 8 : 1) && i < 0; a++) {
+        const p = new DOMPoint(x + r * Math.cos(a * Math.PI / 4), y + r * Math.sin(a * Math.PI / 4));
+        i = paths.findIndex((el) => el.isPointInFill(p));
+      }
+      if (i >= 0) break;
+    }
+    ilOf[s.id] = i;
+  }
+}
+
+function paintMap() {
+  const svg = $('#map');
+  const kind = svg.dataset.kind;
+  const worst = {};
+  for (const g of svg.querySelectorAll('.st')) {
+    const info = mapInfo[g.dataset.id];
+    const cls = info && LAYER_FN[mapLayer](info.d);
+    g.classList.remove('NA', ...CLS);
+    g.classList.add(cls || 'NA');
+    g.classList.toggle('old', !!info?.old);
+    g.setAttribute('aria-label', `${g.dataset.id} ${catalog[g.dataset.id].name}, ${cls ? `${LAYERS.find(([k]) => k === mapLayer)[1]}: ${cls}${info.old ? ', eski rasat' : ''}` : 'veri yok'}`);
+    g.querySelector('.dg').textContent = cls ? { VFR: 'V', MVFR: 'M', IFR: 'I', LIFR: 'L' }[cls] : '';
+    const prev = info && LAYER_FN[mapLayer](info.prevD ?? info.d);
+    const diff = info?.prevD ? CLS.indexOf(cls) - CLS.indexOf(prev) : 0;
+    const tr = g.querySelector('.trend');
+    tr.textContent = diff > 0 ? '▼' : diff < 0 ? '▲' : '';
+    tr.setAttribute('class', `trend ${diff > 0 ? 'down' : 'up'}`);
+    const dir = info?.d.wind?.dir;
+    const ar = g.querySelector('.warrow');
+    ar.classList.toggle('nodir', dir == null);
+    if (dir != null) ar.setAttribute('transform', `rotate(${(dir + 180) % 360})`);
+    const i = ilOf[g.dataset.id];
+    if (cls && !info.old && i >= 0 && (kind === 'all' || (kind === 'mil') === g.classList.contains('mil'))) worst[i] = Math.max(worst[i] ?? 0, CLS.indexOf(cls));
+  }
+  svg.querySelectorAll('.il').forEach((p, i) => p.setAttribute('class', `il${worst[i] != null ? ` C-${CLS[worst[i]]}` : ''}${p.classList.contains('sel') ? ' sel' : ''}`));
+  $('#legend').innerHTML = val(html`${CLS.map((c, i) => html`<span><i class="lg ${c}"></i>${LAYER_LEG[mapLayer][i]}</span>`)}<span><i class="lg NA"></i>Veri yok</span>
+    <span class="muted">◆ askeri · ● sivil · <b class="fav-key">○</b> favori${mapLayer === 'wind' ? ' · ok: rüzgârın gittiği yön' : ''} · ▲▼ son saate göre</span>`);
+}
+
+async function renderMap() {
+  setTitle('Harita');
+  await catalogReady;
+  const list = Object.values(catalog).filter((s) => s.lat != null);
+  mapInfo = {};
+  const grid = [27, 30, 33, 36, 39, 42].map((lo) => `<line x1="${mx(lo)}" y1="0" x2="${mx(lo)}" y2="${MAP.h}"/><text x="${+mx(lo) + 3}" y="${MAP.h - 5}">${lo}°D</text>`).join('')
+    + [36, 38, 40, 42].map((la) => `<line x1="0" y1="${my(la)}" x2="${MAP.w}" y2="${my(la)}"/><text x="4" y="${+my(la) - 3}">${la}°K</text>`).join('');
+  const seg = (action, items, cur) => html`${items.map(([k, l]) => html`<button data-action="${action}" data-k="${k}" aria-pressed="${k === cur}">${l}</button>`)}`;
+  view.innerHTML = val(html`
+    <div class="section-head"><h2>Harita</h2><span class="count">${list.length}</span>
+      <div class="seg" role="group" aria-label="Tür">${seg('mapseg', [['all', 'Tümü'], ['mil', 'Askeri'], ['civ', 'Sivil']], 'all')}</div></div>
+    <section class="card map-card">
+      <div class="map-tools">
+        <div class="seg" role="group" aria-label="Katman">${seg('maplayer', LAYERS, mapLayer)}</div>
+        <label class="switch"><input type="checkbox" data-action="mapil" ${settings.mapIl !== false ? raw('checked') : ''}><span>İl renkleri</span></label>
+        <label class="switch"><input type="checkbox" data-action="mapglyph" ${settings.mapGlyph ? raw('checked') : ''}><span>Harf işareti <small class="muted">(renk körlüğü)</small></span></label>
+      </div>
+      <div class="map-wrap">
+      <svg id="map" data-kind="all" data-layer="${mapLayer}" data-il="${settings.mapIl !== false ? 1 : 0}" data-glyph="${settings.mapGlyph ? 1 : 0}" data-zoom="far" tabindex="-1" viewBox="0 0 ${MAP.w} ${MAP.h}" role="group" aria-label="Türkiye meydanları, seçili katmana göre renkli">
+        <g class="grat">${raw(grid)}</g>
+        <g class="iller">${raw(ILLER.map(([n, d], i) => `<path class="il" data-action="mapil-sel" data-i="${i}" d="${d}"><title>${esc(n)}</title></path>`).join(''))}</g>
+        <g id="sigpoly"></g>
+        <g id="dots">${list.map((s) => html`<g class="st ${s.mil ? 'mil' : 'civ'} NA" data-action="mapsel" data-id="${s.id}" tabindex="0" role="button" aria-label="${s.id} ${s.name}" transform="translate(${mx(s.lon)} ${my(s.lat)})"><g class="dz">
+          <circle class="hit" r="13"/><g class="warrow nodir"><path d="M0 -19L5 -10L-5 -10Z"/></g>
+          ${s.mil ? html`<rect class="dot" x="-6" y="-6" width="12" height="12" rx="2" transform="rotate(45)"/>` : html`<circle class="dot" r="6"/>`}
+          ${isFav(s.id) ? html`<circle class="favring" r="10"/>` : ''}<text class="dg" y="3"></text><text class="trend" x="9" y="-6"></text><text class="nm" y="20">${s.id}</text></g></g>`)}</g>
+        <g id="mlg"><text id="mlabel" class="mlabel" x="12" y="-10"></text></g>
+      </svg>
+      <div class="mzoom"><button data-action="mzoom" data-f="1.6" aria-label="Yakınlaştır">+</button><button data-action="mzoom" data-f="0.625" aria-label="Uzaklaştır">−</button><button data-action="mzoom" data-f="0" id="mzr" aria-label="Haritayı sıfırla" hidden>⟲</button></div>
+      </div>
+      <div id="legend" class="legend"></div>
+      <p class="muted small">İl sınırları sadeleştirilmiştir. Renkler son METAR’dan hesaplanır; soluk nokta 1 saatten eski rasat demektir. Yakınlaştırmak için + / − (klavyede de), iki parmak ya da Ctrl+tekerlek; kaydırmak için sürükleyin veya ok tuşlarını kullanın. Yakınlaşınca il ve meydan adları görünür.</p>
+    </section>
+    <section id="mapsel" class="card"><span class="muted">Bir meydana ya da il sınırına dokunun.</span></section>`);
+  locateStations(list);
+  $('#map .iller').insertAdjacentHTML('afterend', `<g class="ilnames" aria-hidden="true">${[...document.querySelectorAll('#map .il')].map((p, i) => { const b = p.getBBox(); return `<text class="iln" x="${(b.x + b.width / 2).toFixed(1)}" y="${(b.y + b.height / 2).toFixed(1)}">${esc(ILLER[i][0])}</text>`; }).join('')}</g>`);
+  mapCtl = createZoom($('#map'), $('#mzr'));
+  paintMap();
+  setStatus('Meydan verileri yükleniyor…');
+  const ids = list.map((s) => s.id);
+  const chunks = Array.from({ length: Math.ceil(ids.length / 20) }, (_, i) => ids.slice(i * 20, i * 20 + 20));
+  const [res, sigs] = await Promise.all([Promise.all(chunks.map((c) => api(`/api/wx?ids=${c.join(',')}&hours=3`).catch(() => null))), loadSigmets()]);
+  if (location.hash !== '#/map') return;
+  const now = new Date();
+  mapWx = {};
+  res.forEach((r) => Object.assign(mapWx, r?.data.stations));
+  for (const s of list) {
+    const sorted = mapWx[s.id] ? sortByTime(mapWx[s.id].metar, now) : [];
+    const m = sorted[0];
+    if (!m) continue;
+    const t = obsDate(m, now);
+    const p = sorted.find((r) => { const pt = obsDate(r, now); return t && pt && t - pt >= 40 * 60000; }); // ≈ one hour earlier
+    mapInfo[s.id] = { d: decodeMetar(m), t, old: !t || (now - t) / 60000 > STALE_MIN, prevD: p && decodeMetar(p), prevT: p && obsDate(p, now) };
+  }
+  paintMap();
+  $('#sigpoly').innerHTML = sigs.map((g) => `<path class="sigarea" d="${mpath(g.coords.map(([la, lo]) => [lo, la]))}"/>`).join('');
+  const failed = res.filter((r) => !r).length;
+  setStatus(failed ? 'Bazı meydanlar alınamadı' : `Güncellendi ${hhmmZ(new Date())}${sigs.length ? ` · ${sigs.length} SIGMET (kesikli alan)` : ''}`, failed ? 'warn' : '');
+}
+
+function mapSelect(id) {
+  const s = catalog[id];
+  const now = new Date();
+  const info = mapInfo[id];
+  const d = info?.d;
+  document.querySelectorAll('.st.sel').forEach((g) => g.classList.remove('sel'));
+  document.querySelectorAll('.il.sel').forEach((p) => p.classList.remove('sel'));
+  const g = $(`.st[data-id="${id}"]`);
+  g?.classList.add('sel');
+  if (g) g.parentNode.append(g); // bring to front
+  $('#mlg').setAttribute('transform', `translate(${mx(s.lon)} ${my(s.lat)})`);
+  $('#mlabel').textContent = id;
+  const ceil = d && ceiling(d);
+  const cls = d && LAYER_FN[mapLayer](d);
+  const prev = info?.prevD && LAYER_FN[mapLayer](info.prevD);
+  const lname = LAYERS.find(([k]) => k === mapLayer)[1].toLowerCase();
+  $('#mapsel').innerHTML = val(html`<div class="msel"><span class="icao">${id}</span><div class="fav-name">${s.name} ${milBadge(s)}</div>${catBadge(d && categoryOf(d), false, info?.old)}</div>
+    ${d ? html`<p class="small">${[windText(d.wind), d.cavok ? 'CAVOK' : `görüş ${visText(d.vis)}`, ceil != null ? `tavan ${altText(ceil)}` : '', d.temp != null ? `${d.temp}°C` : '', d.qnh ? pressText(d.qnh) : ''].filter(Boolean).join(' · ')}</p>
+      <p class="small ${info.old ? 'stale' : 'muted'}">${hhmmZ(info.t)} · ${ageText(now - info.t)}${info.old ? ' — eski rasat, güncel olmayabilir' : ''}</p>
+      ${prev && prev !== cls ? html`<p class="small">${CLS.indexOf(cls) > CLS.indexOf(prev) ? '▼ Kötüleşti' : '▲ İyileşti'} (${lname}): ${prev} → ${cls}, ${ageText(info.t - info.prevT).replace(' önce', '')} içinde</p>` : ''}`
+      : html`<p class="muted small">Güncel METAR yok${s.mil ? ' — meydan kapalı olabilir' : ''}.</p>`}
+    <div class="row-actions"><a class="btn sm" href="#/ap/${id}">Meydanı aç${ic.next}</a>${favBtn(id, true)}</div>`);
+}
+
+// Tap on a province: list its stations.
+function mapProvince(i) {
+  const ids = Object.keys(ilOf).filter((k) => ilOf[k] === i);
+  document.querySelectorAll('.il.sel').forEach((p) => p.classList.remove('sel'));
+  document.querySelectorAll('.st.sel').forEach((p) => p.classList.remove('sel'));
+  $(`.il[data-i="${i}"]`)?.classList.add('sel');
+  $('#mlabel').textContent = '';
+  $('#mapsel').innerHTML = val(html`<div class="msel"><span class="icao">${ILLER[i][0]}</span><div class="fav-name muted">${ids.length ? `${ids.length} meydan` : 'Bu ilde meydan yok'}</div></div>
+    <div class="chips">${ids.map((id) => { const inf = mapInfo[id]; const c = inf && LAYER_FN[mapLayer](inf.d);
+      return html`<button class="chip" data-action="mapsel" data-id="${id}"><i class="lg ${c || 'NA'}"></i>${id} <span class="muted">${catalog[id].name}</span></button>`; })}</div>`);
+}
+
+// ---------- Yedek meydan önerisi ----------
+// For an IFR/LIFR station: the closest fresh VFR/MVFR reports within 250 km (shortcut: observation only, no TAF check).
+async function loadAlternates(id, pos) {
+  const slot = $('#altslot');
+  if (!slot || pos?.lat == null) return;
+  const cands = nearest(Object.values(catalog), { id, lat: pos.lat, lon: pos.lon }, 8, 250);
+  if (!cands.length) return;
+  let data;
+  try { data = (await api(`/api/wx?ids=${cands.map((c) => c.id).join(',')}`)).data; } catch { return; }
+  const now = new Date();
+  const rows = cands.map((c) => {
+    const m = data.stations[c.id] && latest(data.stations[c.id].metar, now);
+    const t = m && obsDate(m, now);
+    return { c, d: m && decodeMetar(m), fresh: !!t && (now - t) / 60000 <= STALE_MIN };
+  }).map((r) => ({ ...r, cat: r.d && categoryOf(r.d) }))
+    .filter((r) => r.fresh && r.cat && RANK[r.cat] <= 1)
+    .sort((a, b) => (!!a.c.mil !== !!pos.mil) - (!!b.c.mil !== !!pos.mil) || RANK[a.cat] - RANK[b.cat] || a.c.km - b.c.km).slice(0, 3); // same kind of field first: civil for civil, military for military
+  if (!$('#altslot')) return; // user navigated away meanwhile
+  $('#altslot').innerHTML = val(html`<section class="card alt-card"><div class="card-head"><h2>${id} için yedek meydan önerisi</h2></div>
+    ${rows.length ? html`<ul class="alts">${rows.map(({ c, d, cat }) => html`<li><a href="#/ap/${c.id}"><div class="fav-top"><span class="icao">${c.id}</span>${milBadge(c)}${catBadge(cat)}</div>
+      <div class="fav-name">${c.name}</div>
+      <p class="small">${Math.round(c.km)} km, yön: ${dirTR(c.brg)} · ${[windText(d.wind), d.cavok ? 'CAVOK' : `görüş ${visText(d.vis)}`, ceiling(d) != null ? `tavan ${altText(ceiling(d))}` : ''].filter(Boolean).join(' · ')}</p></a></li>`)}</ul>`
+      : html`<p class="muted">250 km içinde güncel VFR/MVFR rapor veren meydan bulunamadı.</p>`}
+    <p class="muted small">Yalnızca son gözleme göre; TAF, yakıt, NOTAM ve askeri meydanlar için izin ayrıca kontrol edilmelidir.</p></section>`);
+}
+
+// ---------- Rota brifingi ----------
+const RANK = { VFR: 0, MVFR: 1, IFR: 2, LIFR: 3 };
+const ROLE_TR = { dep: 'Kalkış', dst: 'Varış', alt: 'Yedek' };
+
+async function renderRoute() {
+  setTitle('Rota');
+  await catalogReady;
+  const saved = store.get('metnot.route', { dep: '', dst: '', alt: '' });
+  view.innerHTML = val(html`
+    <div class="section-head"><h2>Rota brifingi</h2>
+      <button class="btn ghost sm" data-action="share" id="routeshare" hidden>${ic.share}Paylaş</button></div>
+    <form id="rf" class="card route-form" autocomplete="off">
+      ${Object.entries(ROLE_TR).map(([k, l]) => html`<label class="pref"><span>${l}${k === 'alt' ? ' (isteğe bağlı)' : ''}</span>
+        <input name="${k}" list="icaos" maxlength="4" placeholder="ICAO" value="${saved[k]}" ${k !== 'alt' ? raw('required') : ''} style="text-transform:uppercase" spellcheck="false"></label>`)}
+      <datalist id="icaos">${Object.values(catalog).map((s) => html`<option value="${s.id}">${s.name}</option>`)}</datalist>
+      <button class="btn primary" type="submit">Brifing al</button>
+    </form>
+    <div id="rout"></div>`);
+  const run = async () => {
+    const f = Object.fromEntries(new FormData($('#rf')));
+    const v = Object.fromEntries(['dep', 'dst', 'alt'].map((k) => [k, String(f[k] || '').trim().toUpperCase()]));
+    if (Object.values(v).some((x) => x && !/^[A-Z0-9]{4}$/.test(x))) return toast('ICAO kodu 4 harf/rakam olmalı', null, 'warn');
+    store.set('metnot.route', v);
+    const ids = [...new Set(Object.values(v).filter(Boolean))];
+    $('#rout').innerHTML = val(html`<div class="loading">Yükleniyor…</div>`);
+    try {
+      const { data, offline } = await api(`/api/wx?ids=${ids.join(',')}`);
+      if (!$('#rout')) return; // left the page meanwhile
+      const now = new Date();
+      const cards = Object.entries(v).filter(([, id]) => id).map(([k, id]) => routeCard(k, id, data.stations[id], now));
+      const worst = cards.reduce((a, c) => (c.cat && (!a || RANK[c.cat] > RANK[a]) ? c.cat : a), null);
+      brief = [`Rota brifingi ${hhmmZ(now)}`, ...cards.map((c) => c.text), '', 'metnot — bilgilendirme amaçlıdır, resmi brifing değildir.'].join('\n');
+      $('#routeshare').hidden = false;
+      $('#rout').innerHTML = val(html`
+        <div class="route-sum">${worst ? html`En kötü kategori: ${catBadge(worst)}` : 'Güncel METAR alınamadı'}${offline ? html` <span class="tag">çevrimdışı kopya</span>` : ''}</div>
+        <div class="route-grid">${cards.map((c) => c.html)}</div><div id="altslot"></div>`);
+      const dstCat = cards.find((c) => c.role === 'dst')?.cat;
+      if (dstCat && RANK[dstCat] >= 2 && !v.alt) loadAlternates(v.dst, catalog[v.dst]);
+      setStatus(`Güncellendi ${hhmmZ(now)}`);
+    } catch { if ($('#rout')) $('#rout').innerHTML = val(html`<div class="empty err">${ic.warn}<p>Veri alınamadı.</p></div>`); }
+  };
+  $('#rf').addEventListener('submit', (e) => { e.preventDefault(); run(); });
+  if (saved.dep && saved.dst) run(); else setStatus('');
+}
+
+function routeCard(role, id, st, now) {
+  const info = catalog[id];
+  const m = st && latest(st.metar, now);
+  const d = m && decodeMetar(m);
+  const t = m && obsDate(m, now);
+  const taf = st && sortByTime(st.taf, now)[0];
+  const at = taf && tafAt(decodeTaf(taf), now);
+  const fc = at?.prevailing.d;
+  const ceil = d && ceiling(d);
+  const line = d ? [windText(d.wind), d.cavok ? 'CAVOK' : `görüş ${visText(d.vis)}`, ceil != null ? `tavan ${altText(ceil)}` : 'tavan yok', d.temp != null ? `${d.temp}°C` : '', d.qnh ? `QNH ${pressText(d.qnh)}` : ''].filter(Boolean).join(' · ') : '';
+  const cat = d && categoryOf(d);
+  const fcLine = fc ? `${categoryOf(fc) ?? '—'} · ${[windText(fc.wind), fc.cavok ? 'CAVOK' : visText(fc.vis)].join(' · ')}` : '';
+  return {
+    cat, role,
+    text: `${ROLE_TR[role]} ${id} ${info?.name || ''}${d ? ` — ${cat} · ${line}` : ' — METAR yok'}${fcLine ? `\n   TAF şu an: ${fcLine}` : ''}`,
+    html: html`<a class="card route-card" href="#/ap/${id}">
+      <div class="route-role">${ROLE_TR[role]}</div>
+      <div class="fav-top"><span class="icao">${id}</span>${milBadge(info)}${catBadge(cat)}</div>
+      <div class="fav-name">${info?.name || ''}</div>
+      ${d ? html`<p class="small">${line}</p>${fcLine ? html`<p class="small muted">TAF (şu an): ${fcLine}</p>` : ''}
+        <div class="fav-foot"><span class="${(now - t) / 60000 > STALE_MIN ? 'stale' : ''}">${hhmmZ(t)} · ${ageText(now - t)}</span></div>` : html`<p class="muted small">Güncel METAR yok${info?.mil ? ' — meydan kapalı olabilir' : ''}.</p>`}
+    </a>`,
+  };
+}
+
+// ---------- Uyarılar (uygulama açıkken) ----------
+const ALERT = 'metnot.alertState';
+async function alertTick() {
+  if (!settings.alerts || !favs.length) return;
+  let data;
+  try { data = (await api(`/api/wx?ids=${favs.join(',')}`)).data; } catch { return; }
+  const now = new Date();
+  const prev = store.get(ALERT, null);
+  const next = {};
+  const msgs = [];
+  for (const id of favs) {
+    const m = data.stations[id] && latest(data.stations[id].metar, now);
+    if (!m) { if (prev?.[id]) next[id] = prev[id]; continue; }
+    const d = decodeMetar(m);
+    const cat = categoryOf(d);
+    const ts = d.wx.some((w) => /TS/.test(w)) || d.clouds.some((c) => c.type === 'CB');
+    const gust = (d.wind?.gust ?? d.wind?.spd ?? 0) >= 30;
+    const br = breaches(d);
+    next[id] = { cat, ts, gust, br: br.map((b) => b.k) };
+    const o = prev?.[id];
+    if (!o) continue; // first sighting only sets the baseline
+    if (cat && o.cat && RANK[cat] > RANK[o.cat] && RANK[cat] >= 2) msgs.push(`${id}: ${o.cat} → ${cat}`);
+    if (ts && !o.ts) msgs.push(`${id}: oraj / CB bildirildi`);
+    if (o.br) for (const b of br) if (!o.br.includes(b.k)) msgs.push(`${id}: eşik aşıldı — ${b.text}`);
+    if (gust && !o.gust) msgs.push(`${id}: kuvvetli rüzgâr (${windText(d.wind)})`);
+  }
+  store.set(ALERT, next);
+  if (!msgs.length) return;
+  toast(msgs.join(' · '), null, 'warn');
+  if ('Notification' in window && Notification.permission === 'granted') {
+    const reg = await navigator.serviceWorker?.getRegistration();
+    const opts = { body: msgs.join('\n'), icon: '/icon.svg', tag: 'metnot-alert' };
+    if (reg) reg.showNotification('metnot uyarısı', opts); else new Notification('metnot uyarısı', opts);
+  }
+}
+setInterval(alertTick, 5 * 60 * 1000);
+
+// ---------- shell ----------
+function setTitle(t) {
+  document.title = `${t} · metnot`;
+  const r = (location.hash.split('/')[1] || '');
+  document.querySelectorAll('.nav a').forEach((a) => a.setAttribute('aria-current', a.dataset.r === (r === 'ap' ? '' : r) ? 'page' : 'false'));
+}
+
+function route() {
+  const [, r = '', arg] = location.hash.split('/');
+  window.scrollTo(0, 0);
+  if (r === 'ap' && arg) return renderDetail(arg.toUpperCase());
+  if (r === 'list') return renderList();
+  if (r === 'fav') return renderFavs();
+  if (r === 'map') return renderMap();
+  if (r === 'route') return renderRoute();
+  if (r === 'info') return renderInfo();
+  return renderPano();
+}
+
+document.addEventListener('click', async (e) => {
+  const el = e.target.closest('[data-action]');
+  if (!el) return;
+  const { action, id } = el.dataset;
+  if (el.closest('summary')) e.preventDefault(); // a button inside a card header must not fold the card
+  if (mapCtl.dragged && (action === 'mapsel' || action === 'mapil-sel')) return;
+  if (action === 'fav' || action === 'fav-add') {
+    e.preventDefault();
+    toggleFav(id);
+  } else if (action === 'move') {
+    const i = favs.indexOf(id), j = i + +el.dataset.d;
+    const next = [...favs];
+    [next[i], next[j]] = [next[j], next[i]];
+    saveFavs(next);
+    $(`[data-action="move"][data-id="${id}"][data-d="${el.dataset.d}"]:not(:disabled)`)?.focus();
+  } else if (action === 'undo' || action === 'toast-x') {
+    const t = el.closest('.toast');
+    if (action === 'undo') t._undo?.();
+    dismissToast(t);
+  } else if (action === 'seg') {
+    listKind = el.dataset.k;
+    document.querySelectorAll('[data-action="seg"]').forEach((x) => x.setAttribute('aria-pressed', String(x === el)));
+    paintList?.();
+  } else if (action === 'tok') {
+    const x = tokens[+el.dataset.i];
+    document.querySelectorAll('.tok.sel').forEach((b) => b.classList.remove('sel'));
+    el.classList.add('sel');
+    $('#tokx').innerHTML = val(html`<b class="mono k-${x.kind}">${x.t}</b> ${x.text}`);
+  } else if (action === 'mapsel') {
+    mapSelect(id);
+  } else if (action === 'mapseg') {
+    $('#map').dataset.kind = el.dataset.k;
+    document.querySelectorAll('[data-action="mapseg"]').forEach((x) => x.setAttribute('aria-pressed', String(x === el)));
+    paintMap();
+  } else if (action === 'maplayer') {
+    mapLayer = el.dataset.k;
+    $('#map').dataset.layer = mapLayer;
+    document.querySelectorAll('[data-action="maplayer"]').forEach((x) => x.setAttribute('aria-pressed', String(x === el)));
+    paintMap();
+    $('#mapsel .icao') && catalog[$('#mapsel .icao').textContent] && mapSelect($('#mapsel .icao').textContent);
+  } else if (action === 'mapil-sel') {
+    mapProvince(+el.dataset.i);
+  } else if (action === 'install') {
+    if (!installEv) return;
+    installEv.prompt();
+    installEv = null;
+    renderInfo();
+  } else if (action === 'mzoom') {
+    if (+el.dataset.f) mapCtl.zoom(+el.dataset.f); else mapCtl.reset();
+  } else if (action === 'share') {
+    try { await navigator.share({ text: brief }); } catch (err) {
+      if (err?.name === 'AbortError') return;
+      try { await navigator.clipboard.writeText(brief); toast('Brifing panoya kopyalandı'); } catch { toast('Paylaşılamadı', null, 'warn'); }
+    }
+  } else if (action === 'refresh') route();
+  else if (action === 'copy') {
+    try { await navigator.clipboard.writeText(el.dataset.text); toast('Panoya kopyalandı'); } catch { toast('Kopyalanamadı', null, 'warn'); }
+  } else if (action === 'clear-favs') {
+    if (!favs.length) return;
+    const before = favs;
+    saveFavs([]);
+    toast('Tüm favoriler kaldırıldı', () => saveFavs(before));
+  }
+});
+document.addEventListener('keydown', (e) => {
+  if (e.key === '/' && !e.target.matches?.('input, textarea, select') && $('#q')) { e.preventDefault(); $('#q').focus(); return; }
+  if ((e.key === 'Enter' || e.key === ' ') && e.target.matches?.('.st')) { e.preventDefault(); mapSelect(e.target.dataset.id); }
+});
+document.addEventListener('change', async (e) => {
+  const t = e.target;
+  if (t.dataset.grp) {
+    let v = t.value;
+    if (v === '__new') v = (prompt('Grup adı (örn. Eğitim, Yedekler):') || '').trim().slice(0, 24);
+    if (v === '__new' || (t.value === '__new' && !v)) { paintFavs(); return; }
+    setGroup(t.dataset.grp, v);
+  } else if (t.dataset.action === 'alerts') {
+    const denied = t.checked && 'Notification' in window && (Notification.permission === 'default' ? await Notification.requestPermission() : Notification.permission) === 'denied';
+    settings.alerts = t.checked;
+    saveSettings();
+    if (t.checked) { store.set(ALERT, null); alertTick(); toast(denied ? 'Bildirim izni yok: yalnızca uygulama içi uyarı' : 'Uyarılar açık', null, denied ? 'warn' : 'ok'); }
+  } else if (t.dataset.action === 'mapil') { settings.mapIl = t.checked; saveSettings(); $('#map').dataset.il = t.checked ? 1 : 0;
+  } else if (t.dataset.action === 'mapglyph') { settings.mapGlyph = t.checked; saveSettings(); $('#map').dataset.glyph = t.checked ? 1 : 0;
+  } else if (t.dataset.action === 'auto') { settings.autoRefresh = t.checked; saveSettings(); }
+  else if (t.dataset.th) {
+    settings.th = { ...settings.th, [t.dataset.th]: Math.max(0, Math.round(+t.value) || 0) };
+    saveSettings();
+    toast(settings.th[t.dataset.th] ? 'Eşik kaydedildi' : 'Eşik kapatıldı');
+  } else if (t.dataset.pref) {
+    const k = t.dataset.pref;
+    settings[k] = k === 'xw' ? Math.min(Math.max(+t.value || 15, 1), 60) : t.value;
+    saveSettings();
+    applyPrefs();
+    toast('Ayar kaydedildi');
+  }
+});
+
+function tick() {
+  const n = new Date();
+  $('#utc').textContent = `${pad(n.getUTCHours())}:${pad(n.getUTCMinutes())}:${pad(n.getUTCSeconds())}Z`;
+  $('#loc').textContent = `TR ${hhmmTR(n)} · ${n.toLocaleDateString('tr-TR', { timeZone: TZ_TR, day: '2-digit', month: 'short' })}`;
+}
+tick();
+setInterval(tick, 1000);
+const net = () => document.body.classList.toggle('offline', !navigator.onLine);
+addEventListener('online', () => { net(); route(); });
+addEventListener('offline', net);
+net();
+
+setInterval(() => {
+  const r = location.hash.split('/')[1] || '';
+  if (settings.autoRefresh && document.visibilityState === 'visible' && (r === '' || r === 'ap')) route();
+}, 5 * 60 * 1000);
+
+addEventListener('hashchange', route);
+route();
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
