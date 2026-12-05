@@ -275,7 +275,7 @@ async function renderPano() {
   const old = store.get(`metnot.cache:${path}`, null);
   if (old?.stations && Object.values(old.stations).some((x) => x.metar?.length) && $('#favs')) {
     $('#favs').innerHTML = val(grouped(favs, (id) => favCard(id, old.stations[id], new Date())));
-    setStatus(tt('Güncelleniyor…'));
+
   }
   try {
     const { data, offline } = await api(path);

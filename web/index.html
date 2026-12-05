@@ -142,7 +142,8 @@
     .nav .foot { display: none; }
 
     main { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
-    .status { min-height: 18px; margin: 0 2px; font: 12px var(--mono); color: var(--fg3); }
+    .status { margin: 0 2px; font: 12px var(--mono); color: var(--fg3); }
+    .status:empty { display: none; }
     .status.warn { color: var(--warn); } .status.err { color: var(--ifr); }
 
     @media (min-width: 900px) {
