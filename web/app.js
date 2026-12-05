@@ -282,7 +282,7 @@ async function renderPano() {
     if (!$('#favs')) return; // user left the page while this loaded
     const now = new Date();
     $('#favs').innerHTML = val(grouped(favs, (id) => favCard(id, data.stations[id], now)));
-    setStatus(`${offline ? tt('Çevrimdışı — son veri') : tt('Güncellendi')} ${hhmmZ(new Date(data.fetchedAt))}`, offline ? 'warn' : '');
+    setStatus(offline ? `${tt('Çevrimdışı — son veri')} ${hhmmZ(new Date(data.fetchedAt))}` : '', offline ? 'warn' : '');
   } catch {
     if (!$('#favs')) return;
     $('#favs').innerHTML = val(html`<div class="empty err">${ic.warn}<p>${tt('Veri alınamadı. Bağlantınızı kontrol edin.')}</p></div>`);
@@ -365,7 +365,7 @@ async function renderGamet() {
       .sort((a, b) => subOf(a).localeCompare(subOf(b), 'tr', { numeric: true }) || a.id.localeCompare(b.id));
     $('#gamets').innerHTML = val(all.length ? all.map((g) => gametBody(g, { id: true, name: catalog[g.id]?.name }))
       : html`<div class="empty">${ic.info}<p>${tt('Şu an yayında GAMET yok.')}</p></div>`);
-    setStatus(`${offline ? tt('Çevrimdışı — son veri') : tt('Güncellendi')} ${hhmmZ(new Date(data.fetchedAt))}`, offline ? 'warn' : '');
+    setStatus(offline ? `${tt('Çevrimdışı — son veri')} ${hhmmZ(new Date(data.fetchedAt))}` : '', offline ? 'warn' : '');
   } catch {
     if ($('#gamets')) $('#gamets').innerHTML = val(html`<div class="empty err">${ic.warn}<p>${tt('Veri alınamadı. Bağlantınızı kontrol edin.')}</p></div>`);
     setStatus(tt('Bağlantı hatası'), 'err');
@@ -468,7 +468,7 @@ async function renderDetail(id) {
     const hit = l.filter((g) => inPoly(info.lat, info.lon, g.coords));
     if (hit.length && location.hash === `#/ap/${id}` && $('#sigslot')) $('#sigslot').innerHTML = val(sigmetCard(hit, `${id} bölgesinde SIGMET`));
   });
-  setStatus(wx?.offline ? 'Çevrimdışı — son veri gösteriliyor' : `Güncellendi ${hhmmZ(new Date())}`, wx?.offline ? 'warn' : '');
+  setStatus(wx?.offline ? 'Çevrimdışı — son veri gösteriliyor' : '', wx?.offline ? 'warn' : '');
 }
 
 const staleBanner = (ms, mil) => html`<div class="stale-banner ${ms > 180 * 60000 ? 'bad' : ''}" role="alert">${ic.warn}<div><b>Bu rasat ${ageText(ms)} alındı</b> — güncel olmayabilir. ${mil ? 'Askeri meydanlar çalışma saati dışında rapor vermez. ' : ''}Hava değişmiş olabilir; kararınızı bu veriye dayandırmayın.</div></div>`;
@@ -963,7 +963,7 @@ async function renderMap() {
   const sl = $('#maplist');
   if (sl) sl.innerHTML = sigs.length ? val(sigmetCard(sigs, tt('Haritadaki SIGMET'))) : '';
   const failed = res.filter((r) => !r).length;
-  setStatus(failed ? 'Bazı meydanlar alınamadı' : `Güncellendi ${hhmmZ(new Date())}${sigs.length ? ` · ${sigs.length} SIGMET (kesikli alan)` : ''}`, failed ? 'warn' : '');
+  setStatus(failed ? 'Bazı meydanlar alınamadı' : (sigs.length ? `${sigs.length} SIGMET (kesikli alan)` : ''), failed ? 'warn' : '');
 }
 
 function mapSelect(id) {
