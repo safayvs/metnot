@@ -1,3 +1,4 @@
+import { pushRoute, runPush } from './push.js';
 import { fromRasat, fromAwc, airportsFromAwc, sigmetsFromAwc } from './sources.js';
 
 const TTL = 300; // seconds; also keeps load on MGM low: one upstream hit per id-set per 5 min
@@ -34,6 +35,7 @@ export default {
     const url = new URL(req.url);
     const ids = parseIds(url);
     const route = url.pathname;
+    if (route.startsWith('/api/push/')) return pushRoute(req, env, url);
     if (route === '/api/sigmet') {
       return cached(`${url.origin}/api/sigmet`, ctx, TTL, async () => ({ body: { fetchedAt: new Date().toISOString(), sigmets: await sigmetsFromAwc() }, ok: true }));
     }
@@ -56,4 +58,5 @@ export default {
       return { body: { fetchedAt: new Date().toISOString(), stations }, ok: !Object.values(stations).some((s) => s.error) };
     });
   },
+  async scheduled(_event, env, ctx) { if (env.SUBS) ctx.waitUntil(runPush(env)); },
 };

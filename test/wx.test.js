@@ -250,3 +250,50 @@ test('explainTokens: remarks groups are explained in place, runway wind names it
   assert.match(rmk[3], /Pist 29 üzerinde rüzgâr yönü 260° ile 010°/);
   assert.ok(rmk.every((x) => !x.includes('aşağıdaki “Notlar”')));
 });
+
+test('push: VAPID JWT is signed with the stored key and names the push service', async () => {
+  const { vapidKeys, vapidAuth } = await import('../worker/push.js');
+  const kv = new Map();
+  const env = { SUBS: { get: async (k) => kv.get(k) && JSON.parse(kv.get(k)), put: async (k, v) => kv.set(k, v) } };
+  const keys = await vapidKeys(env);
+  assert.deepEqual(await vapidKeys(env), keys); // created once, then reused
+  const h = await vapidAuth('https://fcm.googleapis.com/fcm/send/abc', keys, 'https://x.example', 1_000_000_000_000);
+  const [, jwt, k] = h.match(/^vapid t=(\S+), k=(\S+)$/);
+  assert.equal(k, keys.pub);
+  const [head, body, sig] = jwt.split('.');
+  const u = (s) => Buffer.from(s, 'base64url');
+  assert.equal(JSON.parse(u(body)).aud, 'https://fcm.googleapis.com');
+  const pub = await crypto.subtle.importKey('raw', u(keys.pub), { name: 'ECDSA', namedCurve: 'P-256' }, false, ['verify']);
+  assert.ok(await crypto.subtle.verify({ name: 'ECDSA', hash: 'SHA-256' }, pub, u(sig), Buffer.from(`${head}.${body}`)));
+});
+
+test('push: only a new report notifies; first sighting just sets the baseline', async () => {
+  const { diffSub } = await import('../worker/push.js');
+  const now = new Date('2026-12-05T11:00:00Z');
+  const a = 'METAR LTAD 051020Z 32006KT 9999 FEW040 05/M04 Q1021 NOSIG';
+  const b = 'METAR LTAD 051050Z 32006KT 2000 BKN008 05/M04 Q1021 NOSIG';
+  const first = diffSub({ ids: ['LTAD'], last: {} }, { LTAD: { metar: [a] } }, now);
+  assert.deepEqual(first.items, []);
+  assert.equal(first.last.LTAD, a);
+  assert.deepEqual(diffSub({ ids: ['LTAD'], last: first.last }, { LTAD: { metar: [a] } }, now).items, []);
+  const next = diffSub({ ids: ['LTAD'], last: first.last }, { LTAD: { metar: [a, b] } }, now);
+  assert.equal(next.items.length, 1);
+  assert.match(next.items[0].title, /LTAD · yeni METAR · VFR → IFR/);
+});
+
+test('push: with "every report" off, only real events notify', async () => {
+  const { diffSub } = await import('../worker/push.js');
+  const now = new Date('2026-12-05T11:00:00Z');
+  const a = 'METAR LTAD 051020Z 32006KT 9999 FEW040 05/M04 Q1021 NOSIG';
+  const calm = 'METAR LTAD 051050Z 32007KT 9999 FEW040 05/M04 Q1021 NOSIG';
+  const bad = 'METAR LTAD 051120Z 32006KT 2000 BKN008 05/M04 Q1021 NOSIG';
+  const sub = (last, m) => ({ ids: ['LTAD'], last: { LTAD: last }, types: { newObs: false } });
+  assert.deepEqual(diffSub(sub(a), { LTAD: { metar: [calm] } }, now).items, []);
+  const ev = diffSub(sub(a), { LTAD: { metar: [bad] } }, now).items;
+  assert.equal(ev.length, 1);
+  assert.match(ev[0].title, /LTAD · uyarı/);
+  assert.match(ev[0].body, /VFR → IFR/);
+  // own threshold: a new report with 2000 m visibility breaches a 3000 m limit
+  const th = diffSub({ ids: ['LTAD'], last: { LTAD: a }, types: { newObs: false, cat: false }, th: { vis: 3000 } }, { LTAD: { metar: [bad] } }, now).items;
+  assert.match(th[0].body, /eşik aşıldı/);
+});

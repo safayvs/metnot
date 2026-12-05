@@ -5,3 +5,11 @@ compatibility_date = "2026-11-01"
 # Static PWA files are served first; anything else (/api/*) falls through to the worker.
 [assets]
 directory = "./web"
+
+# Push subscriptions + VAPID key. No id: wrangler creates the namespace on first deploy.
+[[kv_namespaces]]
+binding = "SUBS"
+
+# Check for new METAR/SPECI every 5 minutes and push to subscribers.
+[triggers]
+crons = ["*/5 * * * *"]

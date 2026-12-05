@@ -2,7 +2,7 @@ import {
   obsDate, latest, sortByTime, decodeMetar, decodeTaf, categoryOf, ceiling, humidity,
   windComponents, runwayEnds, sunTimes, wxText, windText, visText, COVER_TR, cloudTypeText, TREND_TR,
   explainTokens, summaryTR, hazards, lowestBase, octas, tafAt, compareTaf, inPoly, units, spdText, altText, pressText,
-  CLS, LAYER_FN, breaches as breachesOf, nearest, dirTR,
+  CLS, LAYER_FN, breaches as breachesOf, nearest, dirTR, alertState, alertMsgs, NOTIF_DEFAULT,
 } from './wx.js';
 import { ILLER } from './tr-iller.js';
 import { raw, esc, val, html, pad, hhmmZ } from './tpl.js';
@@ -21,7 +21,7 @@ const store = {
 const FAV = 'metnot.favs';
 const SET = 'metnot.settings';
 let favs = store.get(FAV, store.get('metnot.ids', ['LTAD', 'LTAC', 'LTFM', 'LTBI']));
-let settings = { autoRefresh: true, theme: 'auto', speed: 'kt', alt: 'ft', press: 'hPa', xw: 15, alerts: false, ...store.get(SET, {}) };
+let settings = { autoRefresh: true, theme: 'auto', speed: 'kt', alt: 'ft', press: 'hPa', xw: 15, alerts: false, push: false, notif: {}, ...store.get(SET, {}) };
 const media = matchMedia('(prefers-color-scheme: light)');
 function applyPrefs() {
   Object.assign(units, { speed: settings.speed, alt: settings.alt, press: settings.press });
@@ -131,6 +131,7 @@ const MAX_FAV = 20; // /api/wx takes at most 20 stations per call
 function saveFavs(next) {
   favs = next;
   store.set(FAV, favs);
+  syncPush();
   // Redraw every star on screen; the favourites pages also re-list.
   document.querySelectorAll('[data-action="fav"]').forEach((b) => { b.outerHTML = val(favBtn(b.dataset.id, !!b.dataset.big)); });
   const r = location.hash.split('/')[1] || '';
@@ -706,35 +707,59 @@ async function renderList() {
 }
 
 let installEv = null; // Chrome/Edge/Android install prompt, saved for the button on the Bilgi page
-addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); installEv = e; if (location.hash === '#/info') renderInfo(); });
+addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); installEv = e; if (/^#\/(info|ayarlar)/.test(location.hash)) renderInfo(); });
 addEventListener('appinstalled', () => { installEv = null; toast('Uygulama yüklendi'); });
 const standalone = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone;
 
+const NOTIF_TYPES = [
+  ['newObs', 'Her yeni METAR / SPECI', 'Favori meydanlarında yeni rapor yayınlanınca'],
+  ['cat', 'Uçuş kategorisi kötüleşirse', 'IFR veya LIFR’a düşünce'],
+  ['ts', 'Oraj / CB', 'Rapor oraj ya da kümülonimbus içerince'],
+  ['gust', 'Kuvvetli rüzgâr', 'Hamle veya rüzgâr 30 kt ve üstüne çıkınca'],
+  ['th', 'Kendi eşiklerim', 'Aşağıda belirlediğin eşikler aşılınca'],
+];
+const sw = (action, on, label, sub, extra = '') => html`<label class="switch"><input type="checkbox" data-action="${action}" ${extra ? raw(extra) : ''} ${on ? raw('checked') : ''}><span>${label}${sub ? html`<small class="muted block">${sub}</small>` : ''}</span></label>`;
+
 function renderInfo() {
-  setTitle('Bilgi');
+  setTitle('Ayarlar');
+  const types = { ...NOTIF_DEFAULT, ...settings.notif };
   view.innerHTML = val(html`
+    <div class="section-head"><h2>Ayarlar</h2></div>
     ${standalone() ? '' : html`<section class="card">
       <div class="card-head"><h2>Ana ekrana ekle</h2></div>
       ${installEv ? html`<button class="btn primary sm" data-action="install">Uygulamayı yükle</button>`
-        : html`<p class="muted">iPhone/iPad: Safari’de Paylaş → <b>Ana Ekrana Ekle</b>. Android/Chrome: menü → <b>Uygulamayı yükle</b>. Yüklenince tam ekran açılır ve çevrimdışı da çalışır.</p>`}
+        : html`<p class="muted">iPhone/iPad: Safari’de Paylaş → <b>Ana Ekrana Ekle</b>. Android/Chrome: menü → <b>Uygulamayı yükle</b>. Yüklenince tam ekran açılır, çevrimdışı da çalışır ve bildirim alabilirsin.</p>`}
     </section>`}
     <section class="card">
-      <div class="card-head"><h2>Ayarlar</h2></div>
-      <label class="switch"><input type="checkbox" data-action="auto" ${settings.autoRefresh ? raw('checked') : ''}><span>5 dakikada bir otomatik yenile</span></label>
-      <label class="switch"><input type="checkbox" data-action="alerts" ${settings.alerts ? raw('checked') : ''}><span>Favoriler için uyarı (IFR’a düşme, oraj, kuvvetli rüzgâr, kendi eşiklerin)<small class="muted block">Uygulama açıkken kontrol edilir; kapalıyken bildirim gelmez.</small></span></label>
+      <div class="card-head"><h2>Bildirimler</h2></div>
+      ${sw('alerts', settings.alerts, 'Favori meydanlar için bildirim', settings.alerts ? (settings.push ? 'Uygulama kapalıyken de gelir.' : 'Bu cihazda yalnızca uygulama açıkken uyarı gelir.') : 'Açınca bildirim izni istenir.')}
+      ${settings.alerts ? html`<div class="sub-opts">${NOTIF_TYPES.map(([k, l, d]) => sw('ntype', types[k], l, d, `data-k="${k}"`))}</div>` : ''}
+    </section>
+    <section class="card">
+      <div class="card-head"><h2>Görünüm ve birimler</h2></div>
       <div class="prefs">
         ${[['theme', 'Tema', [['auto', 'Sistem'], ['dark', 'Koyu'], ['light', 'Açık']]],
           ['speed', 'Rüzgâr hızı', [['kt', 'knot'], ['kmh', 'km/sa'], ['ms', 'm/s']]],
           ['alt', 'Yükseklik', [['ft', 'feet'], ['m', 'metre']]],
           ['press', 'Basınç', [['hPa', 'hPa'], ['inHg', 'inHg']]]].map(([k, label, opts]) => html`
           <label class="pref"><span>${label}</span><select data-pref="${k}">${opts.map(([v, l]) => html`<option value="${v}" ${settings[k] === v ? raw('selected') : ''}>${l}</option>`)}</select></label>`)}
-        ${[['wind', 'Rüzgâr/hamle eşiği (kt)'], ['vis', 'Görüş eşiği (m)'], ['ceil', 'Tavan eşiği (ft)']].map(([k, l]) => html`<label class="pref"><span>${l}</span><input type="number" min="0" step="${k === 'wind' ? 1 : 100}" inputmode="numeric" data-th="${k}" placeholder="kapalı" value="${settings.th?.[k] || ''}"></label>`)}
+      </div>
+      ${sw('auto', settings.autoRefresh, '5 dakikada bir otomatik yenile')}
+    </section>
+    <section class="card">
+      <div class="card-head"><h2>Eşiklerim</h2></div>
+      <p class="muted small">Boş bırakılan eşik kapalıdır. Eşik aşılınca kartta işaret çıkar; bildirim açıksa haber verilir.</p>
+      <div class="prefs">
+        ${[['wind', 'Rüzgâr/hamle (kt)'], ['vis', 'Görüş (m)'], ['ceil', 'Tavan (ft)']].map(([k, l]) => html`<label class="pref"><span>${l}</span><input type="number" min="0" step="${k === 'wind' ? 1 : 100}" inputmode="numeric" data-th="${k}" placeholder="kapalı" value="${settings.th?.[k] || ''}"></label>`)}
         <label class="pref"><span>Yan rüzgâr limiti (kt)</span><input type="number" min="1" max="60" inputmode="numeric" data-pref="xw" value="${settings.xw}"></label>
       </div>
+    </section>
+    <section class="card">
+      <div class="card-head"><h2>Veri</h2></div>
       <button class="btn ghost sm" data-action="clear-favs">Favorileri temizle</button>
     </section>
     <section class="card">
-      <div class="card-head"><h2>Veri kaynakları</h2></div>
+      <div class="card-head"><h2>Hakkında</h2></div>
       <ul class="rows">
         <li><span class="code">LT**</span><span>MGM Hezarfen RASAT — METAR, SPECI, TAF (askeri meydanlar dahil)</span></li>
         <li><span class="code">Diğer</span><span>NOAA aviationweather.gov — METAR, TAF, meydan/pist bilgisi</span></li>
@@ -742,10 +767,7 @@ function renderInfo() {
         <li><span class="code">Güneş</span><span>Cihazda hesaplanır (NOAA güneş denklemi)</span></li>
       </ul>
       <p class="muted small">Veriler 5 dakika önbellekte tutulur. Çevrimdışıyken son alınan veri gösterilir ve bu açıkça belirtilir.</p>
-    </section>
-    <section class="card warn-card">
-      <div class="card-head"><h2>${ic.warn} Sorumluluk reddi</h2></div>
-      <p>Bu uygulama bilgilendirme amaçlıdır; operasyonel kullanım için değildir ve resmi meteoroloji brifingi, AIP veya NOTAM'ın yerini tutmaz. Uçuş kararları için yetkili kaynakları kullanın.</p>
+      <p class="muted small">${ic.warn} Bilgilendirme amaçlıdır; operasyonel kullanım için değildir. Resmi meteoroloji brifingi, AIP veya NOTAM'ın yerini tutmaz.</p>
     </section>`);
   setStatus('');
 }
@@ -1048,28 +1070,40 @@ async function alertTick() {
     const m = data.stations[id] && latest(data.stations[id].metar, now);
     if (!m) { if (prev?.[id]) next[id] = prev[id]; continue; }
     const d = decodeMetar(m);
-    const cat = categoryOf(d);
-    const ts = d.wx.some((w) => /TS/.test(w)) || d.clouds.some((c) => c.type === 'CB');
-    const gust = (d.wind?.gust ?? d.wind?.spd ?? 0) >= 30;
-    const br = breaches(d);
-    next[id] = { cat, ts, gust, br: br.map((b) => b.k) };
+    next[id] = alertState(d, settings.th);
     const o = prev?.[id];
-    if (!o) continue; // first sighting only sets the baseline
-    if (cat && o.cat && RANK[cat] > RANK[o.cat] && RANK[cat] >= 2) msgs.push(`${id}: ${o.cat} → ${cat}`);
-    if (ts && !o.ts) msgs.push(`${id}: oraj / CB bildirildi`);
-    if (o.br) for (const b of br) if (!o.br.includes(b.k)) msgs.push(`${id}: eşik aşıldı — ${b.text}`);
-    if (gust && !o.gust) msgs.push(`${id}: kuvvetli rüzgâr (${windText(d.wind)})`);
+    if (o) msgs.push(...alertMsgs(o, d, settings.th, { ...NOTIF_DEFAULT, ...settings.notif }).map((x) => `${id}: ${x}`)); // first sighting only sets the baseline
   }
   store.set(ALERT, next);
   if (!msgs.length) return;
   toast(msgs.join(' · '), null, 'warn');
-  if ('Notification' in window && Notification.permission === 'granted') {
+  if (!settings.push && 'Notification' in window && Notification.permission === 'granted') { // with server push on, the system notification comes from there
     const reg = await navigator.serviceWorker?.getRegistration();
     const opts = { body: msgs.join('\n'), icon: '/icon.svg', tag: 'metnot-alert' };
     if (reg) reg.showNotification('metnot uyarısı', opts); else new Notification('metnot uyarısı', opts);
   }
 }
 setInterval(alertTick, 5 * 60 * 1000);
+
+// ---------- Sunucu bildirimi (uygulama kapalıyken de) ----------
+const syncPush = () => { if (settings.push) pushSync(true).catch(() => {}); }; // favourites, types or thresholds changed
+const postJson = (url, body) => fetch(url, { method: 'POST', body: JSON.stringify(body) }).then((r) => { if (!r.ok) throw new Error(r.status); return r.json(); });
+async function pushSync(enable) {
+  const reg = await navigator.serviceWorker?.ready;
+  if (!reg || !('PushManager' in window)) throw new Error('unsupported');
+  let sub = await reg.pushManager.getSubscription();
+  if (!enable) {
+    if (sub) { await postJson('/api/push/unsub', { endpoint: sub.endpoint }).catch(() => {}); await sub.unsubscribe(); }
+    return;
+  }
+  if (!sub) {
+    const { key } = await (await fetch('/api/push/key')).json();
+    const raw = atob(key.replace(/-/g, '+').replace(/_/g, '/'));
+    sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: Uint8Array.from(raw, (c) => c.charCodeAt(0)) });
+  }
+  await postJson('/api/push/sub', { subscription: sub.toJSON(), ids: favs, types: { ...NOTIF_DEFAULT, ...settings.notif }, th: settings.th });
+}
+if (settings.push) pushSync(true).catch(() => {}); // renews the subscription and syncs favourites
 
 // ---------- shell ----------
 function setTitle(t) {
@@ -1086,7 +1120,7 @@ function route() {
   if (r === 'fav') return renderFavs();
   if (r === 'map') return renderMap();
   if (r === 'route') return renderRoute();
-  if (r === 'info') return renderInfo();
+  if (r === 'info' || r === 'ayarlar') return renderInfo();
   return renderPano();
 }
 
@@ -1166,16 +1200,30 @@ document.addEventListener('change', async (e) => {
     if (v === '__new' || (t.value === '__new' && !v)) { paintFavs(); return; }
     setGroup(t.dataset.grp, v);
   } else if (t.dataset.action === 'alerts') {
-    const denied = t.checked && 'Notification' in window && (Notification.permission === 'default' ? await Notification.requestPermission() : Notification.permission) === 'denied';
-    settings.alerts = t.checked;
+    if (t.checked) {
+      const perm = 'Notification' in window ? (Notification.permission === 'default' ? await Notification.requestPermission() : Notification.permission) : 'denied';
+      settings.alerts = true;
+      settings.push = false;
+      if (perm === 'granted') settings.push = await pushSync(true).then(() => true, () => false);
+      store.set(ALERT, null);
+      toast(settings.push ? 'Bildirimler açık' : perm === 'granted' ? 'Bu cihazda yalnızca uygulama açıkken uyarı gelir' : 'Bildirim izni yok: yalnızca uygulama içi uyarı', null, settings.push ? 'ok' : 'warn');
+    } else {
+      if (settings.push) await pushSync(false).catch(() => {});
+      settings.alerts = settings.push = false;
+    }
     saveSettings();
-    if (t.checked) { store.set(ALERT, null); alertTick(); toast(denied ? 'Bildirim izni yok: yalnızca uygulama içi uyarı' : 'Uyarılar açık', null, denied ? 'warn' : 'ok'); }
+    renderInfo();
+  } else if (t.dataset.action === 'ntype') {
+    settings.notif = { ...settings.notif, [t.dataset.k]: t.checked };
+    saveSettings();
+    syncPush();
   } else if (t.dataset.action === 'mapil') { settings.mapIl = t.checked; saveSettings(); $('#map').dataset.il = t.checked ? 1 : 0;
   } else if (t.dataset.action === 'mapglyph') { settings.mapGlyph = t.checked; saveSettings(); $('#map').dataset.glyph = t.checked ? 1 : 0;
   } else if (t.dataset.action === 'auto') { settings.autoRefresh = t.checked; saveSettings(); }
   else if (t.dataset.th) {
     settings.th = { ...settings.th, [t.dataset.th]: Math.max(0, Math.round(+t.value) || 0) };
     saveSettings();
+    syncPush();
     toast(settings.th[t.dataset.th] ? 'Eşik kaydedildi' : 'Eşik kapatıldı');
   } else if (t.dataset.pref) {
     const k = t.dataset.pref;

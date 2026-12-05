@@ -1,6 +1,6 @@
 // App shell offline cache. API data is not cached here: the app keeps the last response itself
 // so it can mark it as stale.
-const CACHE = 'metnot-v10';
+const CACHE = 'metnot-v12';
 const SHELL = ['/', '/app.js', '/wx.js', '/tpl.js', '/charts.js', '/mapkit.js', '/stations.json', '/fonts/InterVariable.woff2', '/manifest.webmanifest', '/icon.svg', '/icon-192.png', '/icon-512.png', '/icon-maskable-512.png', '/apple-touch-icon.png', '/favicon-32.png', '/tr-iller.js'];
 
 self.addEventListener('install', (e) => e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL))));

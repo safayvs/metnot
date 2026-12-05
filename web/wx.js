@@ -509,6 +509,28 @@ export function breaches(d, th = {}) {
   return out;
 }
 
+// Notification types the user can switch on or off (shared by the app and the push worker).
+export const NOTIF_DEFAULT = { newObs: true, cat: true, ts: true, gust: true, th: true };
+const CATRANK = { VFR: 0, MVFR: 1, IFR: 2, LIFR: 3 };
+export function alertState(d, th = {}) {
+  return {
+    cat: categoryOf(d),
+    ts: d.wx.some((w) => /TS/.test(w)) || d.clouds.some((c) => c.type === 'CB'),
+    gust: (d.wind?.gust ?? d.wind?.spd ?? 0) >= 30,
+    br: breaches(d, th).map((b) => b.k),
+  };
+}
+// What got worse between the previous state and this report, as short Turkish phrases.
+export function alertMsgs(old, d, th = {}, types = NOTIF_DEFAULT) {
+  const n = alertState(d, th);
+  const out = [];
+  if (types.cat && n.cat && old.cat && CATRANK[n.cat] > CATRANK[old.cat] && CATRANK[n.cat] >= 2) out.push(`${old.cat} → ${n.cat}`);
+  if (types.ts && n.ts && !old.ts) out.push('oraj / CB bildirildi');
+  if (types.th && old.br) for (const b of breaches(d, th)) if (!old.br.includes(b.k)) out.push(`eşik aşıldı — ${b.text}`);
+  if (types.gust && n.gust && !old.gust) out.push(`kuvvetli rüzgâr (${windText(d.wind)})`);
+  return out;
+}
+
 const rad = (x) => (x * Math.PI) / 180;
 export function distKm(a, b) { // haversine
   const h = Math.sin(rad(b.lat - a.lat) / 2) ** 2 + Math.cos(rad(a.lat)) * Math.cos(rad(b.lat)) * Math.sin(rad(b.lon - a.lon) / 2) ** 2;

@@ -321,7 +321,8 @@
     .ap-name small { display: block; font-weight: 400; color: var(--fg3); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
     .switch { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; cursor: pointer; }
-    .switch input { width: 18px; height: 18px; accent-color: var(--acc); }
+    .sub-opts { margin: 0 0 4px 28px; padding-left: 12px; border-left: 2px solid var(--line); } .sub-opts .switch { margin-bottom: 10px; }
+    .switch input { flex: none; width: 18px; height: 18px; accent-color: var(--acc); }
     .warn-card { border-color: rgba(255, 181, 71, .35); }
     .warn-card p { margin: 0; color: var(--fg2); }
     footer.disc { font-size: 11.5px; color: var(--fg3); text-align: center; padding: 8px 0 0; }
@@ -449,7 +450,7 @@
     <a href="#/map" data-r="map"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4L3 6v14l6-2 6 2 6-2V4l-6 2z"/><path d="M9 4v14M15 6v14"/></svg>Harita</a>
     <a href="#/route" data-r="route"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="5.5" cy="18.5" r="2.5"/><circle cx="18.5" cy="5.5" r="2.5"/><path d="M8 18.5h6a3.5 3.5 0 0 0 0-7h-4a3.5 3.5 0 0 1 0-7h5.5"/></svg>Rota</a>
     <a href="#/list" data-r="list"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 6h13M8 12h13M8 18h13"/><circle cx="3.5" cy="6" r="1"/><circle cx="3.5" cy="12" r="1"/><circle cx="3.5" cy="18" r="1"/></svg>Meydanlar</a>
-    <a href="#/info" data-r="info"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.5"/></svg>Bilgi</a>
+    <a href="#/ayarlar" data-r="ayarlar"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.9-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.9.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.9 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.9l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.9.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.9-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.9V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>Ayarlar</a>
     <div class="foot">Operasyonel kullanım için değildir. Veri: MGM RASAT, NOAA AWC.</div>
   </nav>
 
