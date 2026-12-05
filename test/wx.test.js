@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {
   obsDate, flightCategory, latest, decodeMetar, decodeTaf, decodeRemarks, windComponents,
   runwayEnds, sunTimes, humidity, densityAltitude, wxText, explainTokens, summaryTR, hazards, lowestBase, ceiling, freezingLevel, tafDate, tafAt, compareTaf, inPoly,
-  categoryWhy, explainGamet, inReportWindow, routeOffset, alongRoute, routeCrosses, tafWorst, altCheck, utcTime, routeKey, parseRouteKey,
+  categoryWhy, explainGamet, inReportWindow, tafClassAt, routeOffset, alongRoute, routeCrosses, tafWorst, altCheck, utcTime, routeKey, parseRouteKey,
 } from '../web/wx.js';
 import { parseRasat, parseGamet } from '../worker/sources.js';
 
@@ -443,4 +443,13 @@ test('utcTime / routeKey: flight times roll to the next day, route links round-t
   assert.deepEqual(parseRouteKey('ltac-ltfm-ltba'), { dep: 'LTAC', dst: 'LTFM', alt: 'LTBA' });
   assert.equal(parseRouteKey('LTAC'), null);
   assert.equal(routeKey({ dep: 'LTAC', dst: 'LTFM', alt: '' }), 'LTAC-LTFM');
+});
+
+test('tafClassAt: class at a time from the TAF, TEMPO counts, outside validity is null', () => {
+  const t = decodeTaf('TAF LTAC 051100Z 0512/0618 24008KT 9999 SCT040 TEMPO 0514/0517 2000 BKN006');
+  const at = (h) => new Date(Date.UTC(2026, 11, 5, h, 0));
+  assert.equal(tafClassAt(t, at(13), LAYER_FN.cat), 'VFR');
+  assert.equal(tafClassAt(t, at(15), LAYER_FN.cat), 'IFR');
+  assert.equal(tafClassAt(t, new Date(Date.UTC(2026, 11, 6, 20, 0)), LAYER_FN.cat), null); // after 0618
+  assert.equal(tafClassAt(null, at(13), LAYER_FN.cat), null);
 });

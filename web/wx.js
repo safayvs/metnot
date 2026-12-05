@@ -817,3 +817,12 @@ export function parseRouteKey(s) {
   const p = String(s || '').toUpperCase().split('-');
   return p.length >= 2 && p.length <= 3 && p.every((x) => /^[A-Z0-9]{4}$/.test(x)) ? { dep: p[0], dst: p[1], alt: p[2] || '' } : null;
 }
+
+// Map time slider: the class (fn: decoded view → 'VFR'…'LIFR') the TAF gives at `when`, the worst of the prevailing period and
+// any TEMPO/PROB; null when the TAF does not cover that time.
+export function tafClassAt(taf, when, fn) {
+  if (!taf || taf.nil) return null;
+  if (when < tafDate(taf.from, when) || when >= tafDate(taf.to, when)) return null;
+  const at = tafAt(taf, when);
+  return at ? [at.prevailing, ...at.temporary].map((p) => fn(p.d)).filter(Boolean).reduce((a, c) => (!a || CLS.indexOf(c) > CLS.indexOf(a) ? c : a), null) : null;
+}

@@ -83,6 +83,7 @@ export function createZoom(svg, resetBtn) {
   const ctl = {
     zoom: (f) => zoomAt(f, view.x + view.w / 2, view.y + view.h / 2),
     reset: () => { view = { x: 0, y: 0, w: MAP.w, h: MAP.h }; apply(); },
+    focus: (x, y, f = 3) => { const w = MAP.w / f; view = { x: x - w / 2, y: y - (w * MAP.h) / MAP.w / 2, w, h: (w * MAP.h) / MAP.w }; clamp(); apply(); },
     get dragged() { return dragged; },
   };
   return ctl;

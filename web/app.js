@@ -3,7 +3,7 @@ import {
   windComponents, runwayEnds, sunTimes, wxText, windText, visText, COVER_TR, cloudTypeText, TREND_TR,
   explainTokens, summaryTR, hazards, lowestBase, octas, tafAt, compareTaf, inPoly, units, spdText, altText, pressText,
   CLS, LAYER_FN, breaches as breachesOf, nearest, dirTR, alertState, alertMsgs, NOTIF_DEFAULT, explainGamet, categoryWhy, inReportWindow,
-  alongRoute, routeCrosses, tafWorst, altCheck, utcTime, routeKey, parseRouteKey,
+  tafClassAt, alongRoute, routeCrosses, tafWorst, altCheck, utcTime, routeKey, parseRouteKey,
 } from './wx.js';
 import { routeMapSvg } from './routemap.js';
 import { t as tt, getLang, setLang, translateStatic } from './i18n.js';
@@ -852,6 +852,15 @@ let mapWx = {};
 let mapInfo = {}; // id → { d, t, old, cls, prevCls } for the stations drawn
 let ilOf = {}; // station id → index into ILLER
 let mapLayer = 'cat';
+let mapTaf = null; // id → TAF strings; loaded on first use of the time slider (the METAR-history request carries none)
+let mapAt = 0; // hours ahead: 0 = latest METAR, otherwise the TAF at that time
+const MAP_TIMES = [['0', 'Şimdi'], ['3', '+3 sa'], ['6', '+6 sa'], ['12', '+12 sa']];
+// The class of a station on the map: from the METAR now, from its TAF for a later time (null when the TAF does not cover it).
+function mapCls(id, info, layer = mapLayer) {
+  if (!mapAt) return info ? LAYER_FN[layer](info.d) : null;
+  const raw = mapTaf?.[id]?.[0];
+  return raw ? tafClassAt(decodeTaf(raw), new Date(Date.now() + mapAt * 3600e3), LAYER_FN[layer]) : null;
+}
 let mapCtl = {}; // pan/zoom controller of the map on screen
 
 // Which province polygon holds each station? Ask the browser's own hit test; probe a few px around for coastal points the simplified outline misses.
@@ -877,27 +886,28 @@ function paintMap() {
   const worst = {};
   for (const g of svg.querySelectorAll('.st')) {
     const info = mapInfo[g.dataset.id];
-    const cls = info && LAYER_FN[mapLayer](info.d);
+    const cls = mapCls(g.dataset.id, info);
     g.classList.remove('NA', ...CLS);
     g.classList.add(cls || 'NA');
-    g.classList.toggle('old', !!info?.old);
-    g.setAttribute('aria-label', `${g.dataset.id} ${catalog[g.dataset.id].name}, ${cls ? `${LAYERS.find(([k]) => k === mapLayer)[1]}: ${cls}${info.old ? ', eski rasat' : ''}` : 'veri yok'}`);
+    g.classList.toggle('old', !mapAt && !!info?.old);
+    g.setAttribute('aria-label', `${g.dataset.id} ${catalog[g.dataset.id].name}, ${cls ? `${LAYERS.find(([k]) => k === mapLayer)[1]}: ${cls}${!mapAt && info.old ? ', eski rasat' : ''}${mapAt ? `, TAF +${mapAt} sa` : ''}` : 'veri yok'}`);
     g.querySelector('.dg').textContent = cls ? { VFR: 'V', MVFR: 'M', IFR: 'I', LIFR: 'L' }[cls] : '';
     const prev = info && LAYER_FN[mapLayer](info.prevD ?? info.d);
-    const diff = info?.prevD ? CLS.indexOf(cls) - CLS.indexOf(prev) : 0;
+    const diff = !mapAt && info?.prevD ? CLS.indexOf(cls) - CLS.indexOf(prev) : 0;
     const tr = g.querySelector('.trend');
     tr.textContent = diff > 0 ? '▼' : diff < 0 ? '▲' : '';
     tr.setAttribute('class', `trend ${diff > 0 ? 'down' : 'up'}`);
-    const dir = info?.d.wind?.dir;
+    const dir = mapAt ? null : info?.d.wind?.dir;
     const ar = g.querySelector('.warrow');
     ar.classList.toggle('nodir', dir == null);
     if (dir != null) ar.setAttribute('transform', `rotate(${(dir + 180) % 360})`);
     const i = ilOf[g.dataset.id];
-    if (cls && !info.old && i >= 0 && (kind === 'all' || g.classList.contains(kind))) worst[i] = Math.max(worst[i] ?? 0, CLS.indexOf(cls));
+    if (cls && (mapAt || !info.old) && i >= 0 && (kind === 'all' || g.classList.contains(kind))) worst[i] = Math.max(worst[i] ?? 0, CLS.indexOf(cls));
   }
   svg.querySelectorAll('.il').forEach((p, i) => p.setAttribute('class', `il${worst[i] != null ? ` C-${CLS[worst[i]]}` : ''}${p.classList.contains('sel') ? ' sel' : ''}`));
-  $('#legend').innerHTML = val(html`${CLS.map((c, i) => html`<span><i class="lg ${c}"></i>${LAYER_LEG[mapLayer][i]}</span>`)}<span><i class="lg NA"></i>Veri yok</span>
-    <span class="muted">◆ askeri · ● sivil · <b class="fav-key">○</b> favori${mapLayer === 'wind' ? ' · ok: rüzgârın gittiği yön' : ''} · ▲▼ son saate göre</span>`);
+  paintWorse();
+  $('#legend').innerHTML = val(html`${mapAt ? html`<b class="muted">TAF · ${hhmmZ(new Date(Date.now() + mapAt * 3600e3))}</b>` : ''}${CLS.map((c, i) => html`<span><i class="lg ${c}"></i>${LAYER_LEG[mapLayer][i]}</span>`)}<span><i class="lg NA"></i>Veri yok</span>
+    <span class="muted">◆ askeri · ● sivil · <b class="fav-key">○</b> favori${mapLayer === 'wind' && !mapAt ? ' · ok: rüzgârın gittiği yön' : ''}${mapAt ? ' · TAF’ı olmayan meydan gri' : ' · ▲▼ son saate göre'}</span>`);
 }
 
 async function renderMap() {
@@ -905,15 +915,20 @@ async function renderMap() {
   await catalogReady;
   const list = Object.values(catalog).filter((s) => s.lat != null);
   mapInfo = {};
+  mapAt = 0;
   const grid = [27, 30, 33, 36, 39, 42].map((lo) => `<line x1="${mx(lo)}" y1="0" x2="${mx(lo)}" y2="${MAP.h}"/><text x="${+mx(lo) + 3}" y="${MAP.h - 5}">${lo}°D</text>`).join('')
     + [36, 38, 40, 42].map((la) => `<line x1="0" y1="${my(la)}" x2="${MAP.w}" y2="${my(la)}"/><text x="4" y="${+my(la) - 3}">${la}°K</text>`).join('');
   const seg = (action, items, cur) => html`${items.map(([k, l]) => html`<button data-action="${action}" data-k="${k}" aria-pressed="${k === cur}">${l}</button>`)}`;
   view.innerHTML = val(html`
     <div class="section-head"><h2>Harita</h2><span class="count">${list.length}</span>
       <div class="seg" role="group" aria-label="Tür">${seg('mapseg', USES, 'all')}</div></div>
+    <div class="map-find"><input id="mapq" type="search" list="mapicaos" placeholder="Meydan ara: ICAO ya da isim" autocomplete="off" spellcheck="false" aria-label="Haritada meydan ara">
+      <datalist id="mapicaos">${list.map((s) => html`<option value="${s.id}">${s.name}</option>`)}</datalist>
+      <button class="btn sm" data-action="maploc" type="button">${ic.pin || '◎'} Yakınımdaki</button></div>
     <section class="card map-card">
       <div class="map-tools">
         <div class="seg" role="group" aria-label="Katman">${seg('maplayer', LAYERS, mapLayer)}</div>
+        <div class="seg" role="group" aria-label="Zaman">${seg('maptime', MAP_TIMES, String(mapAt))}</div>
         <label class="switch"><input type="checkbox" data-action="mapil" ${settings.mapIl !== false ? raw('checked') : ''}><span>İl renkleri</span></label>
         <label class="switch"><input type="checkbox" data-action="mapglyph" ${settings.mapGlyph ? raw('checked') : ''}><span>Harf işareti <small class="muted">(renk körlüğü)</small></span></label>
       </div>
@@ -933,10 +948,12 @@ async function renderMap() {
       <div id="legend" class="legend"></div>
     </section>
     <section id="mapsel" class="card"><span class="muted">Bir meydana ya da il sınırına dokunun.</span></section>
+    <div id="mapworse"></div>
     <div id="maplist"></div>`);
   locateStations(list);
   $('#map .iller').insertAdjacentHTML('afterend', `<g class="ilnames" aria-hidden="true">${[...document.querySelectorAll('#map .il')].map((p, i) => { const b = p.getBBox(); return `<text class="iln" x="${(b.x + b.width / 2).toFixed(1)}" y="${(b.y + b.height / 2).toFixed(1)}">${esc(ILLER[i][0])}</text>`; }).join('')}</g>`);
   mapCtl = createZoom($('#map'), $('#mzr'));
+  $('#mapq').addEventListener('change', (e) => { const s = findStation(e.target.value, list); if (s) { focusStation(s.id); e.target.value = ''; e.target.blur(); } else if (e.target.value) toast('Meydan bulunamadı', null, 'warn'); });
   paintMap();
   setStatus('Meydan verileri yükleniyor…');
   const ids = list.map((s) => s.id);
@@ -945,6 +962,7 @@ async function renderMap() {
   if (location.hash !== '#/map') return;
   const now = new Date();
   mapWx = {};
+  mapTaf = null;
   res.forEach((r) => Object.assign(mapWx, r?.data.stations));
   for (const s of list) {
     const sorted = mapWx[s.id] ? sortByTime(mapWx[s.id].metar, now) : [];
@@ -964,6 +982,50 @@ async function renderMap() {
   if (sl) sl.innerHTML = sigs.length ? val(sigmetCard(sigs, tt('Haritadaki SIGMET'))) : '';
   const failed = res.filter((r) => !r).length;
   setStatus(failed ? 'Bazı meydanlar alınamadı' : (sigs.length ? `${sigs.length} SIGMET (kesikli alan)` : ''), failed ? 'warn' : '');
+}
+
+// "ltac", "Esenboğa" … → station (exact ICAO first, then name contains).
+function findStation(q, list) {
+  const t = String(q).trim().toLocaleLowerCase('tr-TR');
+  return t ? list.find((s) => s.id.toLowerCase() === t) || list.find((s) => s.name.toLocaleLowerCase('tr-TR').includes(t)) : null;
+}
+function focusStation(id) {
+  const s = catalog[id];
+  mapSelect(id);
+  mapCtl.focus(+mx(s.lon), +my(s.lat), 4);
+  $('#map').scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+}
+// Below the map: what got worse in the last hour and what is IFR/LIFR now; for a later time, what the TAFs expect to be IFR/LIFR.
+function paintWorse() {
+  const box = $('#mapworse');
+  if (!box) return;
+  const RK = { VFR: 0, MVFR: 1, IFR: 2, LIFR: 3 };
+  const rows = [];
+  for (const s of Object.values(catalog)) {
+    if (s.lat == null) continue;
+    const info = mapInfo[s.id];
+    const cat = mapCls(s.id, info, 'cat');
+    if (!cat || (!mapAt && info.old)) continue;
+    const prev = mapAt ? (info && !info.old ? categoryOf(info.d) : null) : info.prevD && categoryOf(info.prevD);
+    const worse = prev && RK[cat] > RK[prev];
+    if (RK[cat] >= 2 || (worse && !mapAt)) rows.push({ s, cat, prev, worse });
+  }
+  rows.sort((x, y) => (!!y.worse - !!x.worse) || RK[y.cat] - RK[x.cat] || x.s.id.localeCompare(y.s.id));
+  const title = mapAt ? `+${mapAt} saatte IFR/LIFR beklenenler` : 'Kötüleşenler ve düşük kategori';
+  box.innerHTML = val(rows.length ? html`<section class="card"><div class="card-head"><h2>${title}</h2><span class="count">${rows.length}</span></div>
+    <ul class="worse">${rows.slice(0, 20).map(({ s, cat, prev, worse }) => html`<li><button data-action="mapfocus" data-id="${s.id}"><span class="icao">${s.id}</span><span class="fav-name">${s.name}</span>
+      <span class="muted small">${worse || mapAt ? (prev && prev !== cat ? `${prev} → ` : '') : ''}</span>${catBadge(cat)}</button></li>`)}</ul></section>` : '');
+}
+
+async function ensureMapTaf() {
+  if (mapTaf) return;
+  const ids = Object.values(catalog).filter((s) => s.lat != null).map((s) => s.id);
+  const chunks = Array.from({ length: Math.ceil(ids.length / 20) }, (_, i) => ids.slice(i * 20, i * 20 + 20));
+  const res = await Promise.all(chunks.map((c) => api(`/api/wx?ids=${c.join(',')}`).catch(() => null)));
+  const now = new Date();
+  const out = {};
+  res.forEach((r) => Object.entries(r?.data.stations || {}).forEach(([id, st]) => { out[id] = sortByTime(st.taf, now); }));
+  mapTaf = out;
 }
 
 function mapSelect(id) {
@@ -987,6 +1049,7 @@ function mapSelect(id) {
       <p class="small ${info.old ? 'stale' : 'muted'}">${hhmmZ(info.t)} · ${ageText(now - info.t)}${info.old ? ' — eski rasat, güncel olmayabilir' : ''}</p>
       ${prev && prev !== cls ? html`<p class="small">${CLS.indexOf(cls) > CLS.indexOf(prev) ? '▼ Kötüleşti' : '▲ İyileşti'} (${lname}): ${prev} → ${cls}, ${ageText(info.t - info.prevT).replace(' önce', '')} içinde</p>` : ''}`
       : html`<p class="muted small">Güncel METAR yok${s.mil ? ' — meydan kapalı olabilir' : ''}.</p>`}
+    ${mapAt ? html`<p class="small">TAF · ${hhmmZ(new Date(Date.now() + mapAt * 3600e3))}: ${mapCls(id, info) ? html`<b>${mapCls(id, info)}</b>${mapLayer === "cat" ? "" : ` (${lname})`}` : 'bu saat için TAF yok'}</p>` : ''}
     <div class="row-actions"><a class="btn sm" href="#/ap/${id}">Meydanı aç${ic.next}</a>${favBtn(id, true)}</div>`);
 }
 
@@ -1333,6 +1396,24 @@ document.addEventListener('click', async (e) => {
     document.querySelectorAll('[data-action="maplayer"]').forEach((x) => x.setAttribute('aria-pressed', String(x === el)));
     paintMap();
     $('#mapsel .icao') && catalog[$('#mapsel .icao').textContent] && mapSelect($('#mapsel .icao').textContent);
+  } else if (action === 'maptime') {
+    mapAt = +el.dataset.k;
+    if (mapAt && !mapTaf) { setStatus('TAF yükleniyor…'); await ensureMapTaf(); setStatus(''); if (!$('#map')) return; }
+    document.querySelectorAll('[data-action="maptime"]').forEach((x) => x.setAttribute('aria-pressed', String(x === el)));
+    paintMap();
+    $('#mapsel .icao') && catalog[$('#mapsel .icao').textContent] && mapSelect($('#mapsel .icao').textContent);
+  } else if (action === 'mapfocus') {
+    focusStation(id);
+  } else if (action === 'maploc') {
+    if (!navigator.geolocation) return toast('Konum desteklenmiyor', null, 'warn');
+    el.disabled = true;
+    navigator.geolocation.getCurrentPosition((p) => {
+      el.disabled = false;
+      const n = nearest(Object.values(catalog), { id: '', lat: p.coords.latitude, lon: p.coords.longitude }, 1, 3000)[0];
+      if (!n) return toast('Yakında meydan bulunamadı', null, 'warn');
+      focusStation(n.id);
+      toast(`En yakın meydan: ${n.id} (${nm(n.km)} NM)`);
+    }, () => { el.disabled = false; toast('Konum alınamadı; izin verilmemiş olabilir', null, 'warn'); }, { timeout: 10000, maximumAge: 300000 });
   } else if (action === 'mapil-sel') {
     mapProvince(+el.dataset.i);
   } else if (action === 'push-test') {
