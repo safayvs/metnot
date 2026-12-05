@@ -307,3 +307,20 @@ test('explainTokens: remark runway wind groups are tapped together', () => {
   const w = explainTokens('METAR LTFM 051020Z 03012KT 340V050 9999').filter((x) => x.g != null).map((x) => x.t);
   assert.deepEqual(w, ['03012KT', '340V050']);
 });
+
+test('fromRasat: asks for at most 10 stations per request and merges the answers', async () => {
+  const { fromRasat } = await import('../worker/sources.js');
+  const ids = Array.from({ length: 23 }, (_, i) => `LTA${String.fromCharCode(65 + i)}`);
+  const calls = [];
+  const real = globalThis.fetch;
+  globalThis.fetch = async (url) => {
+    const got = [...new URL(url).searchParams.getAll('stations')];
+    calls.push(got.length);
+    return new Response(got.map((id) => `METAR ${id} 051050Z 00000KT 9999 NOSIG<br>`).join(''));
+  };
+  try {
+    const out = await fromRasat(ids);
+    assert.deepEqual(calls.sort(), [10, 10, 3]);
+    assert.ok(ids.every((id) => out[id].metar.length === 1));
+  } finally { globalThis.fetch = real; }
+});

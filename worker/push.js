@@ -78,9 +78,10 @@ export async function runPush(env) {
   do { const l = await env.SUBS.list({ prefix: 's:', cursor }); names.push(...l.keys.map((k) => k.name)); cursor = l.list_complete ? undefined : l.cursor; } while (cursor);
   const subs = (await Promise.all(names.map(async (n) => [n, await env.SUBS.get(n, 'json')]))).filter(([, s]) => s);
   const ids = [...new Set(subs.flatMap(([, s]) => s.ids))];
+  const now = new Date();
+  await env.SUBS.put('run', JSON.stringify({ t: now.toISOString(), subs: subs.length, ids: ids.length })); // when the cron last ran
   if (!ids.length) return;
   const data = await fetchAll(ids);
-  const now = new Date();
   for (const [name, s] of subs) {
     const { last, items } = diffSub(s, data, now);
     if (JSON.stringify(last) === JSON.stringify(s.last)) continue;
@@ -89,6 +90,8 @@ export async function runPush(env) {
     if (items.length) {
       const r = await fetch(s.sub.endpoint, { method: 'POST', headers: { Authorization: await vapidAuth(s.sub.endpoint, keys, s.site), TTL: '3600', Urgency: 'high', 'Content-Length': '0' } }).catch(() => null);
       if (r && (r.status === 404 || r.status === 410)) { await env.SUBS.delete(name); continue; }
+      // Kept so a missing notification can be diagnosed: what the push service answered.
+      s.push = { t: now.toISOString(), status: r ? r.status : 'fetch-error', reason: r && !r.ok ? (await r.text()).slice(0, 120) : undefined };
     }
     await env.SUBS.put(name, JSON.stringify(s), { expirationTtl: TTL });
   }
@@ -100,6 +103,7 @@ export async function pushRoute(req, env, url) {
   const route = url.pathname;
   if (!env.SUBS) return json({ error: 'Bildirim deposu (KV) tanımlı değil' }, 503);
   if (route === '/api/push/key') return json({ key: (await vapidKeys(env)).pub });
+  if (route === '/api/push/status') return json({ run: await env.SUBS.get('run', 'json') }); // no per-user data
   if (req.method !== 'POST') return json({ error: 'POST gerekli' }, 405);
   let body;
   try { body = await req.json(); } catch { return json({ error: 'Geçersiz JSON' }, 400); }

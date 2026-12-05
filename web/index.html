@@ -84,6 +84,34 @@
     @media (max-width: 600px) { .hide-sm { display: none; } .charts { grid-template-columns: repeat(2, 1fr); } .charts .chart:last-child:nth-child(odd) { grid-column: 1 / -1; } }
     @media (hover: none) { .help { display: none; } }
     .metar-notes { margin-top: 14px; padding-top: 4px; border-top: 1px solid var(--line); }
+    /* iOS-style settings */
+    .ios { display: flex; flex-direction: column; gap: 24px; }
+    .ios-h { margin: 0 0 7px 16px; font: 600 12.5px var(--sans); text-transform: uppercase; letter-spacing: .6px; color: var(--fg3); }
+    .ios-g { background: var(--card); border: 1px solid var(--line); border-radius: 14px; overflow: hidden; }
+    .ios-r { position: relative; display: flex; align-items: center; gap: 12px; min-height: 50px; padding: 8px 16px; font-size: 16px; color: var(--fg); }
+    .ios-r + .ios-r::before { content: ''; position: absolute; top: 0; left: 16px; right: 0; height: 1px; background: var(--line); }
+    .ios-r .lbl { flex: 1; min-width: 0; } .ios-r .lbl small { display: block; margin-top: 2px; font-size: 12.5px; color: var(--fg3); }
+    .ios-r .val { color: var(--fg3); }
+    .ios-f { margin: 8px 16px 0; font-size: 12.5px; line-height: 1.4; color: var(--fg3); }
+    .ios-r input[type=number] { width: 96px; text-align: right; background: transparent; border: 0; color: var(--acc); font: 500 16px var(--sans); }
+    .ios-r input[type=number]:focus { outline: none; }
+    .ios-r input[type=number]::placeholder { color: var(--fg3); }
+    button.ios-r { width: 100%; background: none; border: 0; text-align: left; cursor: pointer; font-family: var(--sans); }
+    button.ios-r.danger { color: #ff453a; } button.ios-r.link { color: var(--acc); }
+    .tgl { appearance: none; -webkit-appearance: none; flex: none; position: relative; width: 51px; height: 31px; margin: 0; border: 0; border-radius: 16px; background: var(--line2); cursor: pointer; transition: background .2s; }
+    .tgl::after { content: ''; position: absolute; top: 2px; left: 2px; width: 27px; height: 27px; border-radius: 50%; background: #fff; box-shadow: 0 2px 5px rgba(0, 0, 0, .35); transition: transform .2s; }
+    .tgl:checked { background: #34c759; } .tgl:checked::after { transform: translateX(20px); }
+    .tgl:focus-visible, .sg input:focus-visible + span { outline: 2px solid var(--acc); outline-offset: 2px; }
+    .sg { display: flex; flex: none; padding: 2px; border-radius: 9px; background: var(--bg2); border: 1px solid var(--line); }
+    .sg label { position: relative; } .sg input { position: absolute; inset: 0; opacity: 0; margin: 0; cursor: pointer; }
+    .sg span { display: block; padding: 5px 11px; border-radius: 7px; font: 600 13.5px var(--sans); color: var(--fg2); white-space: nowrap; }
+    .sg input:checked + span { background: var(--acc); color: #fff; }
+    .lang-gate { position: fixed; inset: 0; z-index: 100; display: grid; place-items: center; padding: 24px; background: var(--bg); }
+    .lang-gate > div { width: min(360px, 100%); display: flex; flex-direction: column; gap: 14px; text-align: center; }
+    .lang-gate .logo { width: 72px; height: 72px; margin: 0 auto 6px; display: grid; place-items: center; } .lang-gate .logo .ic { width: 56px; height: 56px; }
+    .lang-gate h1 { margin: 0; font-size: 22px; } .lang-gate p { margin: 0; color: var(--fg3); font-size: 14px; }
+    .lang-gate button { padding: 16px; border-radius: 14px; border: 1px solid var(--line2); background: var(--card); color: var(--fg); font: 600 18px var(--sans); cursor: pointer; }
+    .lang-gate button:hover, .lang-gate button:focus-visible { border-color: var(--acc); }
     .cat.old { opacity: .45; }
     .stale-banner { display: flex; gap: 10px; align-items: flex-start; padding: 12px 14px; border-radius: 12px; border: 1px solid var(--warn); background: rgba(255, 184, 77, .12); color: var(--fg); font-size: 14px; }
     .stale-banner .ic { flex: none; width: 20px; height: 20px; color: var(--warn); margin-top: 1px; } .stale-banner.bad { border-color: var(--ifr); background: rgba(255, 90, 103, .12); } .stale-banner.bad .ic { color: var(--ifr); }
@@ -441,25 +469,25 @@
       <span class="logo"><svg class="ic" viewBox="100 130 312 250" aria-hidden="true"><path d="M136 350V160L256 290 376 160V350" style="stroke-width:46"/><circle cx="256" cy="178" r="23" style="fill:var(--vfr);stroke:none"/></svg></span>
       <span><b>METNOT</b><small>METAR · TAF · Türkiye</small></span>
     </a>
-    <span class="net" title="İnternet bağlantısı yok">ÇEVRİMDIŞI</span>
+    <span class="net" data-t>ÇEVRİMDIŞI</span>
     <div class="clock"><div id="utc">--:--:--Z</div><div id="loc">TR --:--</div></div>
   </header>
 
   <nav class="nav" aria-label="Ana menü">
-    <a href="#/" data-r=""><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/></svg>Pano</a>
-    <a href="#/fav" data-r="fav"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1L3.2 9.5l6.1-.9z"/></svg>Favoriler</a>
-    <a href="#/map" data-r="map"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4L3 6v14l6-2 6 2 6-2V4l-6 2z"/><path d="M9 4v14M15 6v14"/></svg>Harita</a>
-    <a href="#/route" data-r="route"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="5.5" cy="18.5" r="2.5"/><circle cx="18.5" cy="5.5" r="2.5"/><path d="M8 18.5h6a3.5 3.5 0 0 0 0-7h-4a3.5 3.5 0 0 1 0-7h5.5"/></svg>Rota</a>
-    <a href="#/list" data-r="list"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 6h13M8 12h13M8 18h13"/><circle cx="3.5" cy="6" r="1"/><circle cx="3.5" cy="12" r="1"/><circle cx="3.5" cy="18" r="1"/></svg>Meydanlar</a>
-    <a href="#/ayarlar" data-r="ayarlar"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.9-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.9.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.9 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.9l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.9.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.9-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.9V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>Ayarlar</a>
-    <div class="foot">Operasyonel kullanım için değildir. Veri: MGM RASAT, NOAA AWC.</div>
+    <a href="#/" data-r=""><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/></svg><span data-t>Pano</span></a>
+    <a href="#/fav" data-r="fav"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1L3.2 9.5l6.1-.9z"/></svg><span data-t>Favoriler</span></a>
+    <a href="#/map" data-r="map"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4L3 6v14l6-2 6 2 6-2V4l-6 2z"/><path d="M9 4v14M15 6v14"/></svg><span data-t>Harita</span></a>
+    <a href="#/route" data-r="route"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="5.5" cy="18.5" r="2.5"/><circle cx="18.5" cy="5.5" r="2.5"/><path d="M8 18.5h6a3.5 3.5 0 0 0 0-7h-4a3.5 3.5 0 0 1 0-7h5.5"/></svg><span data-t>Rota</span></a>
+    <a href="#/list" data-r="list"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 6h13M8 12h13M8 18h13"/><circle cx="3.5" cy="6" r="1"/><circle cx="3.5" cy="12" r="1"/><circle cx="3.5" cy="18" r="1"/></svg><span data-t>Meydanlar</span></a>
+    <a href="#/ayarlar" data-r="ayarlar"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.9-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.9.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.9 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.9l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.9.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.9-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.9V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg><span data-t>Ayarlar</span></a>
+    <div class="foot" data-t>Operasyonel kullanım için değildir. Veri: MGM RASAT, NOAA AWC.</div>
   </nav>
 
   <main>
     <div id="status" class="status" role="status" aria-live="polite"></div>
     <div id="toasts" role="status" aria-live="polite"></div>
     <div id="view" style="display:flex;flex-direction:column;gap:14px"></div>
-    <footer class="disc">Bilgilendirme amaçlıdır — resmi brifing, AIP ve NOTAM'ın yerini tutmaz.</footer>
+    <footer class="disc" data-t>Bilgilendirme amaçlıdır — resmi brifing, AIP ve NOTAM'ın yerini tutmaz.</footer>
   </main>
 </div>
 <script type="module" src="/app.js"></script>

@@ -23,11 +23,19 @@ export function parseRasat(html, ids) {
   return out;
 }
 
+// RASAT silently returns at most 10 stations per request (a longer list just loses the rest, so
+// stations look as if they had no METAR), so ask in chunks of 10.
+export const RASAT_CHUNK = 10;
 export async function fromRasat(ids, hours = 0) {
-  const q = ids.map((i) => `stations=${i}`).join('&');
-  const r = await fetch(`${RASAT}?${q}&obsType=1&obsType=2&hours=${hours}`, { headers: UA });
-  if (!r.ok) throw new Error(`RASAT ${r.status}`);
-  return parseRasat(await r.text(), ids);
+  const chunks = [];
+  for (let i = 0; i < ids.length; i += RASAT_CHUNK) chunks.push(ids.slice(i, i + RASAT_CHUNK));
+  const parts = await Promise.all(chunks.map(async (part) => {
+    const q = part.map((i) => `stations=${i}`).join('&');
+    const r = await fetch(`${RASAT}?${q}&obsType=1&obsType=2&hours=${hours}`, { headers: UA });
+    if (!r.ok) throw new Error(`RASAT ${r.status}`);
+    return parseRasat(await r.text(), part);
+  }));
+  return Object.assign({}, ...parts);
 }
 
 async function awc(path, ids, extra = '') {

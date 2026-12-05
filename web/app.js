@@ -4,6 +4,7 @@ import {
   explainTokens, summaryTR, hazards, lowestBase, octas, tafAt, compareTaf, inPoly, units, spdText, altText, pressText,
   CLS, LAYER_FN, breaches as breachesOf, nearest, dirTR, alertState, alertMsgs, NOTIF_DEFAULT,
 } from './wx.js';
+import { t as tt, getLang, setLang, translateStatic } from './i18n.js';
 import { ILLER } from './tr-iller.js';
 import { raw, esc, val, html, pad, hhmmZ } from './tpl.js';
 import { chartsBlock } from './charts.js';
@@ -39,7 +40,7 @@ const hhmmTR = (d) => d.toLocaleTimeString('tr-TR', { timeZone: TZ_TR, hour: '2-
 const norm = (s) => s.toLocaleUpperCase('tr').replace(/[İIı]/g, 'I').replace(/Ş/g, 'S').replace(/Ç/g, 'C').replace(/Ğ/g, 'G').replace(/Ü/g, 'U').replace(/Ö/g, 'O');
 function ageText(ms) {
   const min = Math.max(0, Math.round(ms / 60000));
-  return min < 60 ? `${min} dk önce` : min < 48 * 60 ? `${Math.floor(min / 60)} sa ${min % 60} dk önce` : `${Math.round(min / 1440)} gün önce`;
+  return min < 60 ? tt('{n} dk önce', { n: min }) : min < 48 * 60 ? tt('{h} sa {m} dk önce', { h: Math.floor(min / 60), m: min % 60 }) : tt('{n} gün önce', { n: Math.round(min / 1440) });
 }
 const tafTime = (s) => (s ? (s.length === 6 ? `${s.slice(0, 2)}/${s.slice(2, 4)}:${s.slice(4)}Z` : `${s.slice(0, 2)}/${s.slice(2)}Z`) : '');
 
@@ -162,8 +163,8 @@ function toast(msg, undo, kind = 'ok') {
   el.className = `toast ${kind}`;
   el.style.setProperty('--dur', `${undo ? TOAST_MS + 1500 : TOAST_MS}ms`);
   el.innerHTML = val(html`<span class="t-ic">${kind === 'warn' ? ic.warn : ic.check}</span><span class="t-msg">${msg}</span>
-    ${undo ? html`<button class="t-act" data-action="undo">Geri al</button>` : ''}
-    <button class="t-x" data-action="toast-x" aria-label="Kapat">${ic.x}</button><i class="t-bar"></i>`);
+    ${undo ? html`<button class="t-act" data-action="undo">${tt('Geri al')}</button>` : ''}
+    <button class="t-x" data-action="toast-x" aria-label="${tt('Kapat')}">${ic.x}</button><i class="t-bar"></i>`);
   el._undo = undo;
   el.querySelector('.t-bar').addEventListener('animationend', () => dismissToast(el));
   if (matchMedia('(prefers-reduced-motion: reduce)').matches) setTimeout(() => dismissToast(el), TOAST_MS);
@@ -241,18 +242,18 @@ function mountSearch(root) {
 const searchBox = (autofocus) => html`
   <div class="search">
     ${ic.search}
-    <input id="q" type="search" placeholder="ICAO, IATA veya şehir — LTAD, ESB, Eskişehir" autocomplete="off" spellcheck="false"
-      role="combobox" aria-autocomplete="list" aria-controls="sug" aria-expanded="false" aria-label="Meydan ara" ${autofocus ? raw('autofocus') : ''}>
+    <input id="q" type="search" placeholder="${tt('Meydan ara: LTAD, ESB, Eskişehir')}" autocomplete="off" spellcheck="false"
+      role="combobox" aria-autocomplete="list" aria-controls="sug" aria-expanded="false" aria-label="${tt('Meydan ara')}" ${autofocus ? raw('autofocus') : ''}>
     <ul id="sug" role="listbox" hidden></ul>
   </div>`;
 
 // ---------- views ----------
 async function renderPano() {
-  setTitle('Pano');
+  setTitle(tt('Pano'));
   view.innerHTML = val(html`
     ${searchBox(false)}
-    <div class="section-head"><h2>Favoriler</h2><span class="count">${favs.length}</span>
-      <button class="btn ghost sm" data-action="refresh">${ic.refresh}Yenile</button></div>
+    <div class="section-head"><h2>${tt('Favoriler')}</h2><span class="count">${favs.length}</span>
+      <button class="btn ghost sm" data-action="refresh">${ic.refresh}${tt('Yenile')}</button></div>
     <div id="favs" class="fav-grid">${grouped(favs, (id) => html`<div class="fav skeleton"><span class="icao">${id}</span></div>`)}</div>
     <div id="sigs"></div>
     ${!favs.length ? html`<div class="empty">${ic.star}<p>Henüz favori yok. Arayıp ★ ile ekleyin ya da hızlı başlayın:</p>
@@ -266,11 +267,11 @@ async function renderPano() {
     if (!$('#favs')) return; // user left the page while this loaded
     const now = new Date();
     $('#favs').innerHTML = val(grouped(favs, (id) => favCard(id, data.stations[id], now)));
-    setStatus(`${offline ? 'Çevrimdışı — son veri' : 'Güncellendi'} ${hhmmZ(new Date(data.fetchedAt))}`, offline ? 'warn' : '');
+    setStatus(`${offline ? tt('Çevrimdışı — son veri') : tt('Güncellendi')} ${hhmmZ(new Date(data.fetchedAt))}`, offline ? 'warn' : '');
   } catch {
     if (!$('#favs')) return;
-    $('#favs').innerHTML = val(html`<div class="empty err">${ic.warn}<p>Veri alınamadı. Bağlantınızı kontrol edin.</p></div>`);
-    setStatus('Bağlantı hatası', 'err');
+    $('#favs').innerHTML = val(html`<div class="empty err">${ic.warn}<p>${tt('Veri alınamadı. Bağlantınızı kontrol edin.')}</p></div>`);
+    setStatus(tt('Bağlantı hatası'), 'err');
   }
 }
 
@@ -306,12 +307,12 @@ function paintFavs() {
 }
 
 async function renderFavs() {
-  setTitle('Favoriler');
+  setTitle(tt('Favoriler'));
   view.innerHTML = val(html`
     ${searchBox(false)}
-    <div class="section-head"><h2>Favoriler</h2><span class="count" id="favcount">${favs.length}</span>
-      <button class="btn ghost sm" data-action="clear-favs">Tümünü kaldır</button></div>
-    <p class="muted small">Pano'daki kartlar bu sırayla gösterilir; oklarla düzenleyebilirsiniz.</p>
+    <div class="section-head"><h2>${tt('Favoriler')}</h2><span class="count" id="favcount">${favs.length}</span>
+      <button class="btn ghost sm" data-action="clear-favs">${tt('Tümünü kaldır')}</button></div>
+    <p class="muted small">${tt("Pano'daki kartlar bu sırayla gösterilir; oklarla düzenleyebilirsiniz.")}</p>
     <ul id="favlist" class="card flist"></ul>`);
   mountSearch(view);
   paintFavs();
@@ -321,7 +322,7 @@ async function renderFavs() {
     favWx = (await api(`/api/wx?ids=${favs.join(',')}`)).data.stations;
     paintFavs();
     setStatus('');
-  } catch { setStatus('Kategori bilgisi alınamadı', 'err'); }
+  } catch { setStatus(tt('Kategori bilgisi alınamadı'), 'err'); }
 }
 
 function favCard(id, st, now) {
@@ -719,57 +720,44 @@ const NOTIF_TYPES = [
   ['gust', 'Kuvvetli rüzgâr', 'Hamle veya rüzgâr 30 kt ve üstüne çıkınca'],
   ['th', 'Kendi eşiklerim', 'Aşağıda belirlediğin eşikler aşılınca'],
 ];
-const sw = (action, on, label, sub, extra = '') => html`<label class="switch"><input type="checkbox" data-action="${action}" ${extra ? raw(extra) : ''} ${on ? raw('checked') : ''}><span>${label}${sub ? html`<small class="muted block">${sub}</small>` : ''}</span></label>`;
+// iOS-style rows: label on the left, control on the right.
+const row = (label, ctl, sub) => html`<div class="ios-r"><span class="lbl">${label}${sub ? html`<small>${sub}</small>` : ''}</span>${ctl}</div>`;
+const tgl = (action, on, extra = '') => html`<input type="checkbox" class="tgl" role="switch" data-action="${action}" ${extra ? raw(extra) : ''} ${on ? raw('checked') : ''}>`;
+const seg = (name, cur, opts, attr) => html`<div class="sg" role="radiogroup">${opts.map(([v, l]) => html`<label><input type="radio" name="${name}" value="${v}" ${raw(attr)} ${cur === v ? raw('checked') : ''}><span>${l}</span></label>`)}</div>`;
+const group = (head, rows, foot) => html`<section>${head ? html`<h2 class="ios-h">${head}</h2>` : ''}<div class="ios-g">${rows}</div>${foot ? html`<p class="ios-f">${foot}</p>` : ''}</section>`;
 
 function renderInfo() {
-  setTitle('Ayarlar');
+  setTitle(tt('Ayarlar'));
   const types = { ...NOTIF_DEFAULT, ...settings.notif };
   view.innerHTML = val(html`
-    <div class="section-head"><h2>Ayarlar</h2></div>
-    ${standalone() ? '' : html`<section class="card">
-      <div class="card-head"><h2>Ana ekrana ekle</h2></div>
-      ${installEv ? html`<button class="btn primary sm" data-action="install">Uygulamayı yükle</button>`
-        : html`<p class="muted">iPhone/iPad: Safari’de Paylaş → <b>Ana Ekrana Ekle</b>. Android/Chrome: menü → <b>Uygulamayı yükle</b>. Yüklenince tam ekran açılır, çevrimdışı da çalışır ve bildirim alabilirsin.</p>`}
-    </section>`}
-    <section class="card">
-      <div class="card-head"><h2>Bildirimler</h2></div>
-      ${sw('alerts', settings.alerts, 'Favori meydanlar için bildirim', settings.alerts ? (settings.push ? 'Uygulama kapalıyken de gelir.' : 'Bu cihazda yalnızca uygulama açıkken uyarı gelir.') : 'Açınca bildirim izni istenir.')}
-      ${settings.alerts ? html`<div class="sub-opts">${NOTIF_TYPES.map(([k, l, d]) => sw('ntype', types[k], l, d, `data-k="${k}"`))}</div>` : ''}
-    </section>
-    <section class="card">
-      <div class="card-head"><h2>Görünüm ve birimler</h2></div>
-      <div class="prefs">
-        ${[['theme', 'Tema', [['auto', 'Sistem'], ['dark', 'Koyu'], ['light', 'Açık']]],
-          ['speed', 'Rüzgâr hızı', [['kt', 'knot'], ['kmh', 'km/sa'], ['ms', 'm/s']]],
-          ['alt', 'Yükseklik', [['ft', 'feet'], ['m', 'metre']]],
-          ['press', 'Basınç', [['hPa', 'hPa'], ['inHg', 'inHg']]]].map(([k, label, opts]) => html`
-          <label class="pref"><span>${label}</span><select data-pref="${k}">${opts.map(([v, l]) => html`<option value="${v}" ${settings[k] === v ? raw('selected') : ''}>${l}</option>`)}</select></label>`)}
-      </div>
-      ${sw('auto', settings.autoRefresh, '5 dakikada bir otomatik yenile')}
-    </section>
-    <section class="card">
-      <div class="card-head"><h2>Eşiklerim</h2></div>
-      <p class="muted small">Boş bırakılan eşik kapalıdır. Eşik aşılınca kartta işaret çıkar; bildirim açıksa haber verilir.</p>
-      <div class="prefs">
-        ${[['wind', 'Rüzgâr/hamle (kt)'], ['vis', 'Görüş (m)'], ['ceil', 'Tavan (ft)']].map(([k, l]) => html`<label class="pref"><span>${l}</span><input type="number" min="0" step="${k === 'wind' ? 1 : 100}" inputmode="numeric" data-th="${k}" placeholder="kapalı" value="${settings.th?.[k] || ''}"></label>`)}
-        <label class="pref"><span>Yan rüzgâr limiti (kt)</span><input type="number" min="1" max="60" inputmode="numeric" data-pref="xw" value="${settings.xw}"></label>
-      </div>
-    </section>
-    <section class="card">
-      <div class="card-head"><h2>Veri</h2></div>
-      <button class="btn ghost sm" data-action="clear-favs">Favorileri temizle</button>
-    </section>
-    <section class="card">
-      <div class="card-head"><h2>Hakkında</h2></div>
-      <ul class="rows">
-        <li><span class="code">LT**</span><span>MGM Hezarfen RASAT — METAR, SPECI, TAF (askeri meydanlar dahil)</span></li>
-        <li><span class="code">Diğer</span><span>NOAA aviationweather.gov — METAR, TAF, meydan/pist bilgisi</span></li>
-        <li><span class="code">SIGMET</span><span>NOAA AWC uluslararası SIGMET (LTAA / LTBB FIR)</span></li>
-        <li><span class="code">Güneş</span><span>Cihazda hesaplanır (NOAA güneş denklemi)</span></li>
-      </ul>
-      <p class="muted small">Veriler 5 dakika önbellekte tutulur. Çevrimdışıyken son alınan veri gösterilir ve bu açıkça belirtilir.</p>
-      <p class="muted small">${ic.warn} Bilgilendirme amaçlıdır; operasyonel kullanım için değildir. Resmi meteoroloji brifingi, AIP veya NOTAM'ın yerini tutmaz.</p>
-    </section>`);
+    <div class="section-head"><h2>${tt('Ayarlar')}</h2></div>
+    <div class="ios">
+      ${group('', row(tt('Dil'), seg('lang', getLang() || 'tr', [['tr', 'Türkçe'], ['en', 'English']], 'data-lang="1"')))}
+      ${group(tt('Bildirimler'),
+        row(tt('Favori meydanlar için bildirim'), tgl('alerts', settings.alerts), settings.alerts ? (settings.push ? tt('Uygulama kapalıyken de gelir.') : tt('Bu cihazda yalnızca uygulama açıkken uyarı gelir.')) : tt('Açınca bildirim izni istenir.')))}
+      ${settings.alerts ? group(tt('Bildirim türleri'), NOTIF_TYPES.map(([k, l, d]) => row(tt(l), tgl('ntype', types[k], `data-k="${k}"`), tt(d)))) : ''}
+      ${group(tt('Görünüm'), row(tt('Tema'), seg('theme', settings.theme, [['auto', tt('Sistem')], ['dark', tt('Koyu')], ['light', tt('Açık')]], 'data-pref="theme"')))}
+      ${group(tt('Birimler'), [
+        row(tt('Rüzgâr hızı'), seg('speed', settings.speed, [['kt', tt('knot')], ['kmh', tt('km/sa')], ['ms', 'm/s']], 'data-pref="speed"')),
+        row(tt('Yükseklik'), seg('alt', settings.alt, [['ft', tt('feet')], ['m', tt('metre')]], 'data-pref="alt"')),
+        row(tt('Basınç'), seg('press', settings.press, [['hPa', 'hPa'], ['inHg', 'inHg']], 'data-pref="press"')),
+      ])}
+      ${group(tt('Eşiklerim'), [
+        ...[['wind', 'Rüzgâr/hamle (kt)', 1], ['vis', 'Görüş (m)', 100], ['ceil', 'Tavan (ft)', 100]].map(([k, l, step]) => row(tt(l), html`<input type="number" min="0" step="${step}" inputmode="numeric" data-th="${k}" placeholder="${tt('kapalı')}" value="${settings.th?.[k] || ''}" aria-label="${tt(l)}">`)),
+        row(tt('Yan rüzgâr limiti (kt)'), html`<input type="number" min="1" max="60" inputmode="numeric" data-pref="xw" value="${settings.xw}" aria-label="${tt('Yan rüzgâr limiti (kt)')}">`),
+      ], tt('Boş bırakılan eşik kapalıdır. Eşik aşılınca kartta işaret çıkar; bildirim açıksa haber verilir.'))}
+      ${group(tt('Veri'), [
+        row(tt('5 dakikada bir otomatik yenile'), tgl('auto', settings.autoRefresh)),
+        html`<button class="ios-r danger" data-action="clear-favs">${tt('Favorileri temizle')}</button>`,
+      ])}
+      ${group(tt('Hakkında'), [
+        ['LT**', 'MGM Hezarfen RASAT — METAR, SPECI, TAF (askeri meydanlar dahil)'],
+        [tt('Diğer'), 'NOAA aviationweather.gov — METAR, TAF, meydan/pist bilgisi'],
+        ['SIGMET', 'NOAA AWC uluslararası SIGMET (LTAA / LTBB FIR)'],
+        [tt('Güneş'), 'Cihazda hesaplanır (NOAA güneş denklemi)'],
+      ].map(([k, v]) => row(html`<b class="mono">${k}</b>`, '', tt(v))),
+        `${tt('Veriler 5 dakika önbellekte tutulur. Çevrimdışıyken son alınan veri gösterilir ve bu açıkça belirtilir.')} ${tt("Bilgilendirme amaçlıdır; operasyonel kullanım için değildir. Resmi meteoroloji brifingi, AIP veya NOTAM'ın yerini tutmaz.")}`)}
+    </div>`);
   setStatus('');
 }
 
@@ -1216,12 +1204,15 @@ document.addEventListener('change', async (e) => {
       settings.push = false;
       if (perm === 'granted') settings.push = await pushSync(true).then(() => true, () => false);
       store.set(ALERT, null);
-      toast(settings.push ? 'Bildirimler açık' : perm === 'granted' ? 'Bu cihazda yalnızca uygulama açıkken uyarı gelir' : 'Bildirim izni yok: yalnızca uygulama içi uyarı', null, settings.push ? 'ok' : 'warn');
+      toast(tt(settings.push ? 'Bildirimler açık' : perm === 'granted' ? 'Bu cihazda yalnızca uygulama açıkken uyarı gelir' : 'Bildirim izni yok: yalnızca uygulama içi uyarı'), null, settings.push ? 'ok' : 'warn');
     } else {
       if (settings.push) await pushSync(false).catch(() => {});
       settings.alerts = settings.push = false;
     }
     saveSettings();
+    renderInfo();
+  } else if (t.dataset.lang) {
+    chooseLang(t.value);
     renderInfo();
   } else if (t.dataset.action === 'ntype') {
     settings.notif = { ...settings.notif, [t.dataset.k]: t.checked };
@@ -1234,13 +1225,13 @@ document.addEventListener('change', async (e) => {
     settings.th = { ...settings.th, [t.dataset.th]: Math.max(0, Math.round(+t.value) || 0) };
     saveSettings();
     syncPush();
-    toast(settings.th[t.dataset.th] ? 'Eşik kaydedildi' : 'Eşik kapatıldı');
+    toast(tt(settings.th[t.dataset.th] ? 'Eşik kaydedildi' : 'Eşik kapatıldı'));
   } else if (t.dataset.pref) {
     const k = t.dataset.pref;
     settings[k] = k === 'xw' ? Math.min(Math.max(+t.value || 15, 1), 60) : t.value;
     saveSettings();
     applyPrefs();
-    toast('Ayar kaydedildi');
+    toast(tt('Ayar kaydedildi'));
   }
 });
 
@@ -1261,6 +1252,32 @@ setInterval(() => {
   if (settings.autoRefresh && document.visibilityState === 'visible' && (r === '' || r === 'ap')) route();
 }, 5 * 60 * 1000);
 
+function chooseLang(l) {
+  setLang(l);
+  translateStatic();
+}
+
+// First launch: ask for a language before showing anything.
+function langGate() {
+  const el = document.createElement('div');
+  el.className = 'lang-gate';
+  el.setAttribute('role', 'dialog');
+  el.setAttribute('aria-modal', 'true');
+  el.setAttribute('aria-label', 'Choose your language / Dil seçin');
+  el.innerHTML = '<div><span class="logo"><svg class="ic" viewBox="100 130 312 250" aria-hidden="true"><path d="M136 350V160L256 290 376 160V350" style="stroke-width:46"/><circle cx="256" cy="178" r="23" style="fill:var(--vfr);stroke:none"/></svg></span><h1>Dil seçin / Choose your language</h1><button data-l="tr">Türkçe</button><button data-l="en">English</button></div>';
+  el.addEventListener('click', (e) => {
+    const l = e.target.closest('[data-l]')?.dataset.l;
+    if (!l) return;
+    setLang(l);
+    el.remove();
+    translateStatic();
+    route();
+  });
+  document.body.append(el);
+  el.querySelector('button').focus();
+}
+
 addEventListener('hashchange', route);
-route();
+translateStatic();
+if (getLang()) route(); else langGate();
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
