@@ -261,7 +261,7 @@ async function renderPano() {
   view.innerHTML = val(html`
     ${searchBox(false)}
     <div class="section-head"><h2>${tt('Favoriler')}</h2><span class="count">${favs.length}</span>
-      <a class="btn ghost sm" href="#/fav">${tt('Düzenle')}</a><button class="btn ghost sm" data-action="refresh">${ic.refresh}${tt('Yenile')}</button></div>
+      <button class="btn ghost sm" data-action="refresh">${ic.refresh}${tt('Yenile')}</button></div>
     <div id="favs" class="fav-grid">${grouped(favs, (id) => html`<div class="fav skeleton"><span class="icao">${id}</span></div>`)}</div>
     <div id="sigs"></div>
     ${!favs.length ? html`<div class="empty">${ic.star}<p>Henüz favori yok. Arayıp ★ ile ekleyin ya da hızlı başlayın:</p>
@@ -1002,8 +1002,9 @@ function mapProvince(i) {
       return html`<button class="chip" data-action="mapsel" data-id="${id}"><i class="lg ${c || 'NA'}"></i>${id} <span class="muted">${catalog[id].name}</span></button>`; })}</div>`);
 }
 
+const nm = (km) => Math.round(km / 1.852);
 // ---------- Yedek meydan önerisi ----------
-// For an IFR/LIFR station: the closest fresh VFR/MVFR reports within 250 km (shortcut: observation only, no TAF check).
+// For an IFR/LIFR station: the closest fresh VFR/MVFR reports within 250 km = 135 NM (shortcut: observation only, no TAF check).
 async function loadAlternates(id, pos) {
   const slot = $('#altslot');
   if (!slot || pos?.lat == null) return;
@@ -1023,8 +1024,8 @@ async function loadAlternates(id, pos) {
   $('#altslot').innerHTML = val(html`<section class="card alt-card"><div class="card-head"><h2>${id} için yedek meydan önerisi</h2></div>
     ${rows.length ? html`<ul class="alts">${rows.map(({ c, d, cat }) => html`<li><a href="#/ap/${c.id}"><div class="fav-top"><span class="icao">${c.id}</span>${milBadge(c)}${catBadge(cat)}</div>
       <div class="fav-name">${c.name}</div>
-      <p class="small">${Math.round(c.km)} km, yön: ${dirTR(c.brg)} · ${[windText(d.wind), d.cavok ? 'CAVOK' : `görüş ${visText(d.vis)}`, ceiling(d) != null ? `tavan ${altText(ceiling(d))}` : ''].filter(Boolean).join(' · ')}</p></a></li>`)}</ul>`
-      : html`<p class="muted">250 km içinde güncel VFR/MVFR rapor veren meydan bulunamadı.</p>`}
+      <p class="small">${nm(c.km)} NM, yön: ${dirTR(c.brg)} · ${[windText(d.wind), d.cavok ? 'CAVOK' : `görüş ${visText(d.vis)}`, ceiling(d) != null ? `tavan ${altText(ceiling(d))}` : ''].filter(Boolean).join(' · ')}</p></a></li>`)}</ul>`
+      : html`<p class="muted">135 NM içinde güncel VFR/MVFR rapor veren meydan bulunamadı.</p>`}
     <p class="muted small">Yalnızca son gözleme göre; TAF, yakıt, NOTAM ve askeri meydanlar için izin ayrıca kontrol edilmelidir.</p></section>`);
 }
 
@@ -1103,7 +1104,7 @@ async function renderRoute(arg) {
       const enRows = en.map((s) => { const m = enData[s.id] && latest(enData[s.id].metar, now); const d = m && decodeMetar(m); return { ...s, d, cat: d && categoryOf(d) }; });
       const chk = eta ? altCheck(cards.find((c) => c.role === 'dst')?.win, cards.find((c) => c.role === 'alt')?.win, !!v.alt) : null;
       const worst = cards.reduce((a, c) => (c.cat && (!a || RANK[c.cat] > RANK[a]) ? c.cat : a), null);
-      const enLine = (s) => `${s.id} ${s.name} (hat üzerinde ${s.along} km, ${s.cross} km yanda) — ${s.d ? `${s.cat} · ${windText(s.d.wind)} · ${s.d.cavok ? 'CAVOK' : `görüş ${visText(s.d.vis)}`}` : 'METAR yok'}`;
+      const enLine = (s) => `${s.id} ${s.name} (hat üzerinde ${nm(s.along)} NM, ${nm(s.cross)} NM yanda) — ${s.d ? `${s.cat} · ${windText(s.d.wind)} · ${s.d.cavok ? 'CAVOK' : `görüş ${visText(s.d.vis)}`}` : 'METAR yok'}`;
       brief = [`Rota brifingi ${hhmmZ(now)}${etd || eta ? ` · ${etd ? `ETD ${hhmmZ(etd)}` : ''}${etd && eta ? ' · ' : ''}${eta ? `ETA ${hhmmZ(eta)}` : ''}` : ''}`,
         ...cards.map((c) => c.text), ...(chk ? ['', `Yedek kontrolü: ${chk.text}`] : []),
         ...(enRows.some((s) => s.d) ? ['', 'Rota üzerindeki meydanlar:', ...enRows.filter((s) => s.d).map(enLine)] : []),
@@ -1117,9 +1118,9 @@ async function renderRoute(arg) {
         <div class="route-grid">${cards.map((c) => c.html)}</div>
         ${pts.length >= 2 ? html`<section class="card"><div class="card-head"><h2>Rota haritası</h2><span class="muted small">kırmızı alan: SIGMET</span></div>
           <div class="rmap-wrap">${raw(routeMapSvg(pts, enRows.map((s) => ({ id: s.id, lat: s.lat, lon: s.lon, cat: s.cat })), extra.mapSigs))}</div></section>` : ''}
-        ${enRows.some((s) => s.d) ? html`<section class="card"><div class="card-head"><h2>Rota üzerinde</h2><span class="muted small">hattın 50 km yakınındaki meydanlar</span></div>
+        ${enRows.some((s) => s.d) ? html`<section class="card"><div class="card-head"><h2>Rota üzerinde</h2><span class="muted small">hattın 27 NM yakınındaki meydanlar</span></div>
           <ul class="alts">${enRows.filter((s) => s.d).map((s) => html`<li><a href="#/ap/${s.id}"><div class="fav-top"><span class="icao">${s.id}</span>${milBadge(s)}${catBadge(s.cat)}</div>
-            <div class="fav-name">${s.name}</div><p class="small">${s.along} km sonra, hattın ${s.cross} km yanında · ${[windText(s.d.wind), s.d.cavok ? 'CAVOK' : `görüş ${visText(s.d.vis)}`].join(' · ')}</p></a></li>`)}</ul></section>` : ''}
+            <div class="fav-name">${s.name}</div><p class="small">${nm(s.along)} NM sonra, hattın ${nm(s.cross)} NM yanında · ${[windText(s.d.wind), s.d.cavok ? 'CAVOK' : `görüş ${visText(s.d.vis)}`].join(' · ')}</p></a></li>`)}</ul></section>` : ''}
         ${extra.html}
         <section class="card"><div class="card-head"><h2>${tt('Birleşik rapor')}</h2>
           <button class="icon-btn" data-action="copy" data-text="${brief}" aria-label="${tt('Raporu kopyala')}">${ic.copy}</button></div>
@@ -1127,7 +1128,7 @@ async function renderRoute(arg) {
         <div id="altslot"></div>`);
       const dstCat = cards.find((c) => c.role === 'dst')?.cat;
       if (dstCat && RANK[dstCat] >= 2 && !v.alt) loadAlternates(v.dst, catalog[v.dst]);
-      setStatus(`Güncellendi ${hhmmZ(now)}`);
+      setStatus("");
     } catch { if ($('#rout')) $('#rout').innerHTML = val(html`<div class="empty err">${ic.warn}<p>Veri alınamadı.</p></div>`); }
   };
   $('#rf').addEventListener('submit', (e) => { e.preventDefault(); run(); });
