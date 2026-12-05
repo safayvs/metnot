@@ -3,7 +3,9 @@ import {
   windComponents, runwayEnds, sunTimes, wxText, windText, visText, COVER_TR, cloudTypeText, TREND_TR,
   explainTokens, summaryTR, hazards, lowestBase, octas, tafAt, compareTaf, inPoly, units, spdText, altText, pressText,
   CLS, LAYER_FN, breaches as breachesOf, nearest, dirTR, alertState, alertMsgs, NOTIF_DEFAULT, explainGamet, categoryWhy, inReportWindow,
+  alongRoute, routeCrosses, tafWorst, altCheck, utcTime, routeKey, parseRouteKey,
 } from './wx.js';
+import { routeMapSvg } from './routemap.js';
 import { t as tt, getLang, setLang, translateStatic } from './i18n.js';
 import { ILLER } from './tr-iller.js';
 import { raw, esc, val, html, pad, hhmmZ } from './tpl.js';
@@ -1030,40 +1032,95 @@ async function loadAlternates(id, pos) {
 const RANK = { VFR: 0, MVFR: 1, IFR: 2, LIFR: 3 };
 const ROLE_TR = { dep: 'Kalkış', dst: 'Varış', alt: 'Yedek' };
 
-async function renderRoute() {
+// Saved and recent routes live in one list: newest first, the saved ones always kept, at most 5 unsaved.
+const ROUTES = 'metnot.routes';
+const loadRoutes = () => store.get(ROUTES, []);
+const sameRoute = (a, b) => routeKey(a) === routeKey(b);
+function rememberRoute(v, patch = {}) {
+  const old = loadRoutes().find((r) => sameRoute(r, v));
+  const rest = loadRoutes().filter((r) => !sameRoute(r, v));
+  const l = [{ ...v, saved: !!old?.saved, watch: !!old?.watch, ...patch }, ...rest];
+  store.set(ROUTES, [...l.filter((r) => r.saved || r.watch), ...l.filter((r) => !r.saved && !r.watch).slice(0, 5)]);
+}
+// Aerodromes the alerts watch: favourites plus the ones of routes with the bell on (the push server keeps at most 30).
+const watchIds = () => [...new Set([...favs, ...loadRoutes().filter((r) => r.watch).flatMap((r) => [r.dep, r.dst, r.alt].filter(Boolean))])].slice(0, 30);
+const routeChips = () => {
+  const l = loadRoutes();
+  return l.length ? html`<div class="chips route-chips">${l.map((r) => html`<button type="button" class="chip" data-action="route-load" data-r="${routeKey(r)}">${r.watch ? '🔔 ' : r.saved ? '★ ' : ''}${r.dep} → ${r.dst}${r.alt ? ` (${r.alt})` : ''}</button>`)}</div>` : '';
+};
+let curRoute = null;
+let routeTimes = { etd: '', eta: '' }; // kept so a refresh does not forget the flight times
+const routeBtns = () => {
+  const r = curRoute && loadRoutes().find((x) => sameRoute(x, curRoute));
+  return html`<button class="btn ghost sm" data-action="route-save" aria-pressed="${!!r?.saved}">${r?.saved ? '★ Kayıtlı' : '☆ Kaydet'}</button>
+    <button class="btn ghost sm" data-action="route-watch" aria-pressed="${!!r?.watch}">${r?.watch ? '🔔 Bildirim açık' : '🔕 Bildirim al'}</button>`;
+};
+
+async function renderRoute(arg) {
   setTitle(tt('Rota'));
   await catalogReady;
-  const saved = store.get('metnot.route', { dep: '', dst: '', alt: '' });
+  const saved = parseRouteKey(arg) || store.get('metnot.route', { dep: '', dst: '', alt: '' });
   view.innerHTML = val(html`
     <div class="section-head"><h2>Rota brifingi</h2>
       <button class="btn ghost sm" data-action="share" id="routeshare" hidden>${ic.share}Paylaş</button></div>
     <form id="rf" class="card route-form" autocomplete="off">
       ${Object.entries(ROLE_TR).map(([k, l]) => html`<label class="pref"><span>${l}${k === 'alt' ? ' (isteğe bağlı)' : ''}</span>
-        <input name="${k}" list="icaos" maxlength="4" placeholder="ICAO" value="${saved[k]}" ${k !== 'alt' ? raw('required') : ''} style="text-transform:uppercase" spellcheck="false"></label>`)}
+        <input name="${k}" list="icaos" maxlength="4" placeholder="ICAO" value="${saved[k] || ''}" ${k !== 'alt' ? raw('required') : ''} style="text-transform:uppercase" spellcheck="false"></label>`)}
+      <label class="pref"><span>Kalkış saati (UTC)</span><input type="time" name="etd" value="${routeTimes.etd}" aria-label="Tahmini kalkış saati, UTC"></label>
+      <label class="pref"><span>Varış saati (UTC)</span><input type="time" name="eta" value="${routeTimes.eta}" aria-label="Tahmini varış saati, UTC"></label>
       <datalist id="icaos">${Object.values(catalog).map((s) => html`<option value="${s.id}">${s.name}</option>`)}</datalist>
       <button class="btn primary" type="submit">Brifing al</button>
     </form>
+    <div id="rchips">${routeChips()}</div>
     <div id="rout"></div>`);
   const run = async () => {
     const f = Object.fromEntries(new FormData($('#rf')));
     const v = Object.fromEntries(['dep', 'dst', 'alt'].map((k) => [k, String(f[k] || '').trim().toUpperCase()]));
     if (Object.values(v).some((x) => x && !/^[A-Z0-9]{4}$/.test(x))) return toast('ICAO kodu 4 harf/rakam olmalı', null, 'warn');
     store.set('metnot.route', v);
+    curRoute = v;
+    routeTimes = { etd: f.etd || '', eta: f.eta || '' };
+    rememberRoute(v);
+    history.replaceState(null, '', `#/route/${routeKey(v)}`); // the address is now a shareable link to this briefing
+    $('#rchips').innerHTML = val(routeChips());
     const ids = [...new Set(Object.values(v).filter(Boolean))];
     $('#rout').innerHTML = val(html`<div class="loading">Yükleniyor…</div>`);
     try {
-      const { data, offline } = await api(`/api/wx?ids=${ids.join(',')}`);
-      if (!$('#rout')) return; // left the page meanwhile
       const now = new Date();
-      const cards = Object.entries(v).filter(([, id]) => id).map(([k, id]) => routeCard(k, id, data.stations[id], now));
-      const extra = await routeExtras(cards.map((c) => c.id));
+      const etd = utcTime(f.etd, now), eta = utcTime(f.eta, now, etd);
+      const [dp, ds, al] = [v.dep, v.dst, v.alt].map((i) => catalog[i]);
+      const en = dp?.lat != null && ds?.lat != null ? alongRoute(Object.values(catalog), dp, ds, 50, 10) : [];
+      const [{ data, offline }, enData] = await Promise.all([
+        api(`/api/wx?ids=${ids.join(',')}`),
+        en.length ? api(`/api/wx?ids=${en.map((s) => s.id).join(',')}`).then((r) => r.data.stations).catch(() => ({})) : {},
+      ]);
+      if (!$('#rout')) return; // left the page meanwhile
+      const when = { dep: etd, dst: eta, alt: eta };
+      const offs = { dep: [0, 1], dst: [-1, 0, 1], alt: [0, 1, 2] };
+      const cards = Object.entries(v).filter(([, id]) => id).map(([k, id]) => routeCard(k, id, data.stations[id], now, when[k], offs[k]));
+      const extra = await routeExtras(cards.map((c) => c.id), [dp, ds, al].filter((p) => p?.lat != null));
       if (!$('#rout')) return;
+      const enRows = en.map((s) => { const m = enData[s.id] && latest(enData[s.id].metar, now); const d = m && decodeMetar(m); return { ...s, d, cat: d && categoryOf(d) }; });
+      const chk = eta ? altCheck(cards.find((c) => c.role === 'dst')?.win, cards.find((c) => c.role === 'alt')?.win, !!v.alt) : null;
       const worst = cards.reduce((a, c) => (c.cat && (!a || RANK[c.cat] > RANK[a]) ? c.cat : a), null);
-      brief = [`Rota brifingi ${hhmmZ(now)}`, ...cards.map((c) => c.text), ...extra.text, '', 'metnot — bilgilendirme amaçlıdır, resmi brifing değildir.'].join('\n');
+      const enLine = (s) => `${s.id} ${s.name} (hat üzerinde ${s.along} km, ${s.cross} km yanda) — ${s.d ? `${s.cat} · ${windText(s.d.wind)} · ${s.d.cavok ? 'CAVOK' : `görüş ${visText(s.d.vis)}`}` : 'METAR yok'}`;
+      brief = [`Rota brifingi ${hhmmZ(now)}${etd || eta ? ` · ${etd ? `ETD ${hhmmZ(etd)}` : ''}${etd && eta ? ' · ' : ''}${eta ? `ETA ${hhmmZ(eta)}` : ''}` : ''}`,
+        ...cards.map((c) => c.text), ...(chk ? ['', `Yedek kontrolü: ${chk.text}`] : []),
+        ...(enRows.some((s) => s.d) ? ['', 'Rota üzerindeki meydanlar:', ...enRows.filter((s) => s.d).map(enLine)] : []),
+        ...extra.text, '', `${location.origin}/#/route/${routeKey(v)}`, 'metnot — bilgilendirme amaçlıdır, resmi brifing değildir.'].join('\n');
       $('#routeshare').hidden = false;
+      const pts = [dp, ds, al].filter((p) => p?.lat != null).map((p) => ({ id: p.id, lat: p.lat, lon: p.lon, cat: cards.find((c) => c.id === p.id)?.cat }));
       $('#rout').innerHTML = val(html`
-        <div class="route-sum">${worst ? html`En kötü kategori: ${catBadge(worst)}` : 'Güncel METAR alınamadı'}${offline ? html` <span class="tag">çevrimdışı kopya</span>` : ''}</div>
-        <div class="route-grid">${cards.map((c) => c.html)}</div>${extra.html}
+        <div class="route-sum">${worst ? html`En kötü kategori: ${catBadge(worst)}` : 'Güncel METAR alınamadı'}${offline ? html` <span class="tag">çevrimdışı kopya</span>` : ''}
+          <span class="route-btns">${routeBtns()}</span></div>
+        ${chk ? html`<div class="chk ${chk.level}">${chk.text}<small class="muted"> Yaklaşık kontrol: resmî yedek minimumları için AIP’ye bakın.</small></div>` : ''}
+        <div class="route-grid">${cards.map((c) => c.html)}</div>
+        ${pts.length >= 2 ? html`<section class="card"><div class="card-head"><h2>Rota haritası</h2><span class="muted small">kırmızı alan: SIGMET</span></div>
+          <div class="rmap-wrap">${raw(routeMapSvg(pts, enRows.map((s) => ({ id: s.id, lat: s.lat, lon: s.lon, cat: s.cat })), extra.mapSigs))}</div></section>` : ''}
+        ${enRows.some((s) => s.d) ? html`<section class="card"><div class="card-head"><h2>Rota üzerinde</h2><span class="muted small">hattın 50 km yakınındaki meydanlar</span></div>
+          <ul class="alts">${enRows.filter((s) => s.d).map((s) => html`<li><a href="#/ap/${s.id}"><div class="fav-top"><span class="icao">${s.id}</span>${milBadge(s)}${catBadge(s.cat)}</div>
+            <div class="fav-name">${s.name}</div><p class="small">${s.along} km sonra, hattın ${s.cross} km yanında · ${[windText(s.d.wind), s.d.cavok ? 'CAVOK' : `görüş ${visText(s.d.vis)}`].join(' · ')}</p></a></li>`)}</ul></section>` : ''}
+        ${extra.html}
         <section class="card"><div class="card-head"><h2>${tt('Birleşik rapor')}</h2>
           <button class="icon-btn" data-action="copy" data-text="${brief}" aria-label="${tt('Raporu kopyala')}">${ic.copy}</button></div>
           <pre class="raw route-report">${brief}</pre></section>
@@ -1077,14 +1134,17 @@ async function renderRoute() {
   if (saved.dep && saved.dst) run(); else setStatus('');
 }
 
-// SIGMETs over the route's aerodromes and the GAMET each Turkish one issues, merged into the one report.
-async function routeExtras(ids) {
+// SIGMETs the route passes through (over an aerodrome or across a leg) and the GAMET each Turkish one issues, merged into the one report.
+async function routeExtras(ids, pos) {
   const lt = ids.filter((i) => i.startsWith('LT'));
   const [sig, gm] = await Promise.all([
     loadSigmets().catch(() => []),
     lt.length ? api(`/api/gamet?v=2&ids=${lt.join(',')}`).then((r) => r.data.gamet || {}).catch(() => ({})) : {},
   ]);
-  const hits = sig.filter((g) => ids.some((i) => catalog[i]?.lat != null && inPoly(catalog[i].lat, catalog[i].lon, g.coords)));
+  const hits = sig.filter((g) => g.coords.length > 2 && (ids.some((i) => catalog[i]?.lat != null && inPoly(catalog[i].lat, catalog[i].lon, g.coords)) || (pos.length > 1 && routeCrosses(pos, g.coords))));
+  const lats = pos.map((p) => p.lat), lons = pos.map((p) => p.lon);
+  const near = (g) => g.coords.some(([la, lo]) => la > Math.min(...lats) - 3 && la < Math.max(...lats) + 3 && lo > Math.min(...lons) - 3 && lo < Math.max(...lons) + 3);
+  const mapSigs = pos.length ? sig.filter((g) => g.coords.length > 2 && (hits.includes(g) || near(g))).map((g) => ({ id: g.id, hazard: g.hazard, coords: g.coords, hit: hits.includes(g) })) : [];
   const gam = ids.flatMap((i) => (gm[i] || []).map((g) => ({ ...g, id: i })));
   const secn1 = (g) => explainGamet(g.text).sections[0]?.fields.map((f) => `${f.label}: ${f.items.join('; ')}`).join(' · ') || '';
   const text = [
@@ -1092,32 +1152,38 @@ async function routeExtras(ids) {
     ...gam.map((g) => `GAMET ${g.area} (${g.id}): ${secn1(g)}`),
   ];
   return {
+    mapSigs,
     text: text.length ? ['', ...text] : [],
     html: hits.length || gam.length ? html`${hits.length ? sigmetCard(hits, tt('Rotada SIGMET')) : ''}
       ${gam.length ? html`<section class="card"><div class="card-head"><h2>GAMET</h2></div>${gam.map((g) => html`<div class="gamet-rt"><div class="gamet-h"><b>${g.area}</b><span class="muted">${g.id} · ${ddhhmm(g.from)} – ${ddhhmm(g.to)}</span></div><p class="small">${secn1(g) || '—'}</p></div>`)}</section>` : ''}` : '',
   };
 }
 
-function routeCard(role, id, st, now) {
+// `when`: the flight time at this aerodrome (ETD / ETA), `offs`: hours around it the TAF is checked for the worst category.
+function routeCard(role, id, st, now, when, offs) {
   const info = catalog[id];
   const m = st && latest(st.metar, now);
   const d = m && decodeMetar(m);
   const t = m && obsDate(m, now);
-  const taf = st && sortByTime(st.taf, now)[0];
-  const at = taf && tafAt(decodeTaf(taf), now);
+  const rawTaf = st && sortByTime(st.taf, now)[0];
+  const taf = rawTaf && decodeTaf(rawTaf);
+  const at = taf && tafAt(taf, when || now);
   const fc = at?.prevailing.d;
+  const win = when && taf ? tafWorst(taf, when, offs) : null;
   const ceil = d && ceiling(d);
   const line = d ? [windText(d.wind), d.cavok ? 'CAVOK' : `görüş ${visText(d.vis)}`, ceil != null ? `tavan ${altText(ceil)}` : 'tavan yok', d.temp != null ? `${d.temp}°C` : '', d.qnh ? `QNH ${pressText(d.qnh)}` : ''].filter(Boolean).join(' · ') : '';
   const cat = d && categoryOf(d);
   const fcLine = fc ? `${categoryOf(fc) ?? '—'} · ${[windText(fc.wind), fc.cavok ? 'CAVOK' : visText(fc.vis)].join(' · ')}` : '';
+  const fcWhen = when ? `${hhmmZ(when)}` : 'şu an';
+  const worstTxt = win ? ` (çevresinde en kötü ${win})` : '';
   return {
-    cat, role, id,
-    text: `${ROLE_TR[role]} ${id} ${info?.name || ''}${d ? ` — ${cat} · ${line}` : ' — METAR yok'}${fcLine ? `\n   TAF şu an: ${fcLine}` : ''}${m ? `\n   ${m}` : ''}${taf ? `\n   ${taf}` : ''}`,
+    cat, role, id, win,
+    text: `${ROLE_TR[role]} ${id} ${info?.name || ''}${d ? ` — ${cat} · ${line}` : ' — METAR yok'}${fcLine ? `\n   TAF ${fcWhen}: ${fcLine}${worstTxt}` : ''}${m ? `\n   ${m}` : ''}${rawTaf ? `\n   ${rawTaf}` : ''}`,
     html: html`<a class="card route-card" href="#/ap/${id}">
-      <div class="route-role">${ROLE_TR[role]}</div>
+      <div class="route-role">${ROLE_TR[role]}${when ? html` <span class="muted">· ${role === 'dep' ? 'ETD' : 'ETA'} ${hhmmZ(when)}</span>` : ''}</div>
       <div class="fav-top"><span class="icao">${id}</span>${milBadge(info)}${catBadge(cat)}</div>
       <div class="fav-name">${info?.name || ''}</div>
-      ${d ? html`<p class="small">${line}</p>${fcLine ? html`<p class="small muted">TAF (şu an): ${fcLine}</p>` : ''}
+      ${d ? html`<p class="small">${line}</p>${fcLine ? html`<p class="small muted">TAF (${fcWhen}): ${fcLine}${win ? html` · çevresinde en kötü <b>${win}</b>` : ''}</p>` : ''}
         <div class="fav-foot"><span class="${(now - t) / 60000 > STALE_MIN ? 'stale' : ''}">${hhmmZ(t)} · ${ageText(now - t)}</span></div>` : html`<p class="muted small">Güncel METAR yok${info?.mil ? ' — meydan kapalı olabilir' : ''}.</p>`}
     </a>`,
   };
@@ -1126,14 +1192,15 @@ function routeCard(role, id, st, now) {
 // ---------- Uyarılar (uygulama açıkken) ----------
 const ALERT = 'metnot.alertState';
 async function alertTick() {
-  if (!settings.alerts || !favs.length) return;
+  const ids = watchIds();
+  if (!settings.alerts || !ids.length) return;
   let data;
-  try { data = (await api(`/api/wx?ids=${favs.join(',')}`)).data; } catch { return; }
+  try { data = (await api(`/api/wx?ids=${ids.join(',')}`)).data; } catch { return; }
   const now = new Date();
   const prev = store.get(ALERT, null);
   const next = {};
   const msgs = [];
-  for (const id of favs) {
+  for (const id of ids) {
     const m = data.stations[id] && latest(data.stations[id].metar, now);
     if (!m) { if (prev?.[id]) next[id] = prev[id]; continue; }
     const d = decodeMetar(m);
@@ -1168,7 +1235,7 @@ async function pushSync(enable) {
     const raw = atob(key.replace(/-/g, '+').replace(/_/g, '/'));
     sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: Uint8Array.from(raw, (c) => c.charCodeAt(0)) });
   }
-  await postJson('/api/push/sub', { subscription: sub.toJSON(), ids: favs, types: { ...NOTIF_DEFAULT, ...settings.notif }, th: settings.th });
+  await postJson('/api/push/sub', { subscription: sub.toJSON(), ids: watchIds(), types: { ...NOTIF_DEFAULT, ...settings.notif }, th: settings.th });
 }
 if (settings.push) pushSync(true).catch(() => {}); // renews the subscription and syncs favourites
 
@@ -1205,7 +1272,7 @@ function route() {
   if (r === 'gamet') return renderGamet();
   if (r === 'fav') return renderFavs();
   if (r === 'map') return renderMap();
-  if (r === 'route') return renderRoute();
+  if (r === 'route') return renderRoute(arg);
   if (r === 'info' || r === 'ayarlar') return renderInfo();
   return renderPano();
 }
@@ -1288,7 +1355,18 @@ document.addEventListener('click', async (e) => {
   } else if (action === 'refresh') route();
   else if (action === 'catwhy') { e.preventDefault(); showWhy(id, el.dataset.m); }
   else if (action === 'why-x') closeWhy();
-  else if (action === 'gview') { const b = el.closest('.gamet-b'); b.dataset.view = el.dataset.v; b.querySelectorAll('.seg button').forEach((x) => x.classList.toggle('on', x === el)); }
+  else if (action === 'route-load') { const r = parseRouteKey(el.dataset.r); if (r) { routeTimes = { etd: '', eta: '' }; const h = `#/route/${routeKey(r)}`; if (location.hash === h) renderRoute(routeKey(r)); else location.hash = h; } }
+  else if (action === 'route-save' && curRoute) {
+    const on = !loadRoutes().find((r) => sameRoute(r, curRoute))?.saved;
+    rememberRoute(curRoute, { saved: on, ...(on ? {} : { watch: false }) });
+    $('.route-btns').innerHTML = val(routeBtns()); $('#rchips').innerHTML = val(routeChips()); syncPush();
+    toast(on ? 'Rota kaydedildi' : 'Rota kaydı kaldırıldı');
+  } else if (action === 'route-watch' && curRoute) {
+    const on = !loadRoutes().find((r) => sameRoute(r, curRoute))?.watch;
+    rememberRoute(curRoute, { watch: on, ...(on ? { saved: true } : {}) });
+    $('.route-btns').innerHTML = val(routeBtns()); $('#rchips').innerHTML = val(routeChips()); syncPush();
+    toast(on ? (settings.alerts || settings.push ? 'Rotadaki meydanlar için bildirim açıldı' : 'Rota kaydedildi; bildirim için Ayarlar’dan uyarıları açın') : 'Rota bildirimi kapatıldı', null, on && !settings.alerts && !settings.push ? 'warn' : undefined);
+  } else if (action === 'gview') { const b = el.closest('.gamet-b'); b.dataset.view = el.dataset.v; b.querySelectorAll('.seg button').forEach((x) => x.classList.toggle('on', x === el)); }
   else if (action === 'copy') {
     try { await navigator.clipboard.writeText(el.dataset.text); toast('Panoya kopyalandı'); } catch { toast('Kopyalanamadı', null, 'warn'); }
   } else if (action === 'clear-favs') {

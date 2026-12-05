@@ -752,3 +752,68 @@ export function nearest(list, from, n = 8, maxKm = 250) {
     .map((s) => ({ ...s, km: distKm(from, s), brg: bearingDeg(from, s) }))
     .filter((s) => s.km <= maxKm).sort((a, b) => a.km - b.km).slice(0, n);
 }
+
+// ---------- Rota ----------
+// Where p lies relative to the straight leg a→b: km along it and km off to the side (flat-earth, fine for a few hundred km).
+export function routeOffset(a, b, p) {
+  const k = Math.cos(rad((a.lat + b.lat) / 2));
+  const xy = (q) => [(q.lon - a.lon) * 111.32 * k, (q.lat - a.lat) * 110.57];
+  const [bx, by] = xy(b), [px, py] = xy(p);
+  const L2 = bx * bx + by * by;
+  const t = L2 ? Math.max(0, Math.min(1, (px * bx + py * by) / L2)) : 0;
+  return { along: t * Math.sqrt(L2), cross: Math.hypot(px - t * bx, py - t * by), total: Math.sqrt(L2) };
+}
+// Stations within maxKm of the leg a→b (not the ends themselves), in flight order, at most `n` of the closest to the line.
+export function alongRoute(list, a, b, maxKm = 50, n = 10) {
+  return list.filter((s) => s.lat != null && s.id !== a.id && s.id !== b.id)
+    .map((s) => ({ s, ...routeOffset(a, b, s) }))
+    .filter((x) => x.cross <= maxKm && x.along > 5 && x.along < x.total - 5)
+    .sort((x, y) => x.cross - y.cross).slice(0, n)
+    .sort((x, y) => x.along - y.along)
+    .map((x) => ({ ...x.s, along: Math.round(x.along), cross: Math.round(x.cross) }));
+}
+// Points along the legs, for "does the route pass through this SIGMET area" ([lat, lon] pairs).
+export function routeSamples(pts, step = 10) {
+  const out = [];
+  for (let i = 0; i + 1 < pts.length; i++) {
+    const [a, b] = [pts[i], pts[i + 1]];
+    const n = Math.max(1, Math.ceil(distKm(a, b) / step));
+    for (let j = 0; j <= n; j++) out.push([a.lat + ((b.lat - a.lat) * j) / n, a.lon + ((b.lon - a.lon) * j) / n]);
+  }
+  return out;
+}
+export const routeCrosses = (pts, coords) => routeSamples(pts).some(([la, lo]) => inPoly(la, lo, coords));
+
+// Worst forecast category the TAF gives around `when` (hours offsets from it), counting TEMPO/PROB as possible.
+export function tafWorst(taf, when, offsets = [-1, 0, 1]) {
+  if (!taf || taf.nil) return null;
+  let worst = null;
+  for (const o of offsets) {
+    const at = tafAt(taf, new Date(when.getTime() + o * 3600e3));
+    for (const p of at ? [at.prevailing, ...at.temporary] : []) if (p.cat && (!worst || RANK[p.cat] > RANK[worst])) worst = p.cat;
+  }
+  return worst;
+}
+// Rough alternate check from forecast categories (not the official planning minima: check the AIP).
+// Destination IFR/LIFR around ETA → an alternate is needed; the alternate should stay VFR/MVFR for ETA..ETA+2 h.
+export function altCheck(dstCat, altCat, hasAlt) {
+  const need = dstCat && RANK[dstCat] >= 2;
+  if (!hasAlt) return need ? { level: 'bad', text: `Varışta uçuş saati civarında ${dstCat} bekleniyor: yedek meydan gerekir.` } : null;
+  if (!altCat) return { level: 'warn', text: 'Yedek meydan için TAF yok; uygunluk kontrol edilemedi.' };
+  if (RANK[altCat] >= 2) return { level: 'bad', text: `Yedek meydanda ${altCat} bekleniyor: yedek olarak uygun görünmüyor.` };
+  return { level: 'ok', text: `Yedek meydan uygun görünüyor (en kötü ${altCat})${need ? ` — varışta ${dstCat} bekleniyor, yedek bu yüzden gerekli` : ''}.` };
+}
+// "14:30" (UTC) -> Date: today, or the next day when that time is more than 2 h behind now (or before `after`).
+export function utcTime(hhmm, now = new Date(), after = null) {
+  const m = /^(\d{2}):(\d{2})$/.exec(hhmm || '');
+  if (!m || +m[1] > 23 || +m[2] > 59) return null;
+  let d = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate(), +m[1], +m[2]));
+  if (after ? d < after : d < now - 2 * 3600e3) d = new Date(d.getTime() + 86400e3);
+  return d;
+}
+// "LTAC-LTFM-LTBA" <-> {dep, dst, alt}
+export const routeKey = (r) => [r.dep, r.dst, r.alt].filter(Boolean).join('-');
+export function parseRouteKey(s) {
+  const p = String(s || '').toUpperCase().split('-');
+  return p.length >= 2 && p.length <= 3 && p.every((x) => /^[A-Z0-9]{4}$/.test(x)) ? { dep: p[0], dst: p[1], alt: p[2] || '' } : null;
+}

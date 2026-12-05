@@ -491,6 +491,16 @@
     .row-actions { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-top: 4px; } .row-actions .fav-toggle { margin-left: auto; }
     .route-form { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 10px; align-items: end; }
     .route-form .btn { height: 41px; }
+    .route-btns { margin-left: auto; display: inline-flex; gap: 6px; flex-wrap: wrap; } .route-chips { margin: 10px 0 0; }
+    .chk { margin-top: 10px; padding: 10px 12px; border-radius: 12px; border: 1px solid var(--line); background: var(--card); font-size: 14px; } .chk small { display: block; margin-top: 2px; }
+    .chk.ok { border-color: color-mix(in srgb, var(--vfr) 55%, var(--line)); } .chk.warn { border-color: color-mix(in srgb, var(--mvfr) 60%, var(--line)); } .chk.bad { border-color: color-mix(in srgb, var(--lifr) 65%, var(--line)); background: color-mix(in srgb, var(--lifr) 10%, var(--card)); }
+    #rmap { width: 100%; height: auto; max-height: 420px; display: block; border-radius: 10px; background: var(--bg2); }
+    #rmap .il { fill: var(--card2); stroke: var(--line2); stroke-width: 1; vector-effect: non-scaling-stroke; stroke-linejoin: round; }
+    #rmap .sigarea { fill: color-mix(in srgb, var(--lifr) 16%, transparent); stroke: var(--lifr); stroke-width: 1.4; stroke-dasharray: 5 4; vector-effect: non-scaling-stroke; } #rmap .sigarea.hit { fill: color-mix(in srgb, var(--lifr) 34%, transparent); stroke-width: 2.2; stroke-dasharray: none; }
+    #rmap .rleg { stroke: var(--acc); stroke-width: 2.6; vector-effect: non-scaling-stroke; } #rmap .rleg.alt { stroke-dasharray: 6 5; opacity: .8; }
+    #rmap .rp { stroke: var(--bg); stroke-width: 2; vector-effect: non-scaling-stroke; fill: var(--fg3); } #rmap .rp.en { opacity: .85; }
+    #rmap .rp.C-VFR { fill: var(--vfr); } #rmap .rp.C-MVFR { fill: var(--mvfr); } #rmap .rp.C-IFR { fill: var(--ifr); } #rmap .rp.C-LIFR { fill: var(--lifr); }
+    #rmap .rl { fill: var(--fg); font-family: var(--mono); font-weight: 700; text-anchor: middle; paint-order: stroke; stroke: var(--bg); stroke-width: 3px; stroke-linejoin: round; }
     .route-sum { display: flex; align-items: center; gap: 8px; font-weight: 600; margin: 2px 2px 0; }
     .route-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 12px; margin-top: 12px; }
     .route-card { display: flex; flex-direction: column; gap: 4px; } .route-card p { margin: 0; } .route-card:hover { border-color: var(--line2); }

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {
   obsDate, flightCategory, latest, decodeMetar, decodeTaf, decodeRemarks, windComponents,
   runwayEnds, sunTimes, humidity, densityAltitude, wxText, explainTokens, summaryTR, hazards, lowestBase, ceiling, freezingLevel, tafDate, tafAt, compareTaf, inPoly,
-  categoryWhy, explainGamet, inReportWindow,
+  categoryWhy, explainGamet, inReportWindow, routeOffset, alongRoute, routeCrosses, tafWorst, altCheck, utcTime, routeKey, parseRouteKey,
 } from '../web/wx.js';
 import { parseRasat, parseGamet } from '../worker/sources.js';
 
@@ -406,4 +406,41 @@ test('inReportWindow: :20-:44 and :50-:14 UTC are fetched often, the rest of the
   const at = (m) => new Date(Date.UTC(2026, 11, 5, 12, m));
   for (const m of [20, 35, 44, 50, 56, 59, 0, 14]) assert.equal(inReportWindow(at(m)), true, `minute ${m}`);
   for (const m of [15, 19, 45, 49]) assert.equal(inReportWindow(at(m)), false, `minute ${m}`);
+});
+
+test('routeOffset / alongRoute: stations near the leg, in flight order, ends excluded', () => {
+  const A = { id: 'AAAA', lat: 40, lon: 30 }, B = { id: 'BBBB', lat: 40, lon: 34 };
+  const o = routeOffset(A, B, { lat: 40.2, lon: 32 });
+  assert.ok(Math.abs(o.along - 170) < 8 && Math.abs(o.cross - 22) < 3, JSON.stringify(o));
+  const list = [A, B, { id: 'C1', lat: 40.1, lon: 33 }, { id: 'C2', lat: 40.1, lon: 31 }, { id: 'FAR', lat: 42, lon: 32 }, { id: 'BEH', lat: 40, lon: 29 }];
+  assert.deepEqual(alongRoute(list, A, B, 50).map((s) => s.id), ['C2', 'C1']);
+});
+
+test('routeCrosses: a leg through a SIGMET polygon counts even with no aerodrome inside', () => {
+  const pts = [{ lat: 40, lon: 30 }, { lat: 40, lon: 34 }];
+  assert.equal(routeCrosses(pts, [[39, 31.5], [41, 31.5], [41, 32.5], [39, 32.5]]), true);
+  assert.equal(routeCrosses(pts, [[42, 31.5], [43, 31.5], [43, 32.5], [42, 32.5]]), false);
+});
+
+test('tafWorst + altCheck: forecast around a time, alternate verdict', () => {
+  const now = new Date(Date.UTC(2026, 11, 5, 12, 0));
+  const t = decodeTaf('TAF LTAC 051100Z 0512/0618 24008KT 9999 SCT040 TEMPO 0514/0517 2000 BKN006');
+  assert.equal(tafWorst(t, new Date(Date.UTC(2026, 11, 5, 13, 0)), [0]), 'VFR');
+  assert.equal(tafWorst(t, new Date(Date.UTC(2026, 11, 5, 15, 0)), [0]), 'IFR'); // TEMPO 2000 m / 600 ft
+  assert.equal(tafWorst(null, now), null);
+  assert.equal(altCheck('IFR', null, false).level, 'bad');
+  assert.equal(altCheck('VFR', null, false), null);
+  assert.equal(altCheck('IFR', 'IFR', true).level, 'bad');
+  assert.equal(altCheck('IFR', 'MVFR', true).level, 'ok');
+});
+
+test('utcTime / routeKey: flight times roll to the next day, route links round-trip', () => {
+  const now = new Date(Date.UTC(2026, 11, 5, 20, 0));
+  assert.equal(utcTime('21:30', now).toISOString(), '2026-12-05T21:30:00.000Z');
+  assert.equal(utcTime('01:00', now).toISOString(), '2026-12-06T01:00:00.000Z');
+  assert.equal(utcTime('02:30', now, utcTime('01:00', now)).toISOString(), '2026-12-06T02:30:00.000Z');
+  assert.equal(utcTime('25:00', now), null);
+  assert.deepEqual(parseRouteKey('ltac-ltfm-ltba'), { dep: 'LTAC', dst: 'LTFM', alt: 'LTBA' });
+  assert.equal(parseRouteKey('LTAC'), null);
+  assert.equal(routeKey({ dep: 'LTAC', dst: 'LTFM', alt: '' }), 'LTAC-LTFM');
 });
