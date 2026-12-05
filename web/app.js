@@ -102,7 +102,12 @@ async function airport(id) {
 
 // ---------- shared pieces ----------
 const catBadge = (c, big, old) => html`<span class="cat ${c || 'NA'} ${big ? 'big' : ''} ${old ? 'old' : ''}" title="${old ? 'Eski rasat — güncel olmayabilir' : 'Uçuş kategorisi'}">${c || '—'}</span>`;
-const milBadge = (s) => (s?.mil ? html`<span class="tag mil" title="Askeri meydan">${ic.shield}Askeri</span>` : '');
+// civ | mil | joint | closed — one word per aerodrome, used by the filters, the map and the badges.
+const useOf = (s) => (s.closed ? 'closed' : s.mil ? 'mil' : s.joint ? 'joint' : 'civ');
+const USES = [['all', 'Tümü'], ['civ', 'Sivil'], ['mil', 'Askeri'], ['joint', 'Ortak']];
+const milBadge = (s) => (s?.mil ? html`<span class="tag mil" title="Askeri meydan">${ic.shield}Askeri</span>`
+  : s?.joint ? html`<span class="tag mil" title="Sivil havalimanı; aynı alanda askeri üs de var">${ic.shield}Ortak</span>`
+  : s?.closed ? html`<span class="tag" title="Hizmet dışı">Kapalı</span>` : '');
 const isFav = (id) => favs.includes(id);
 
 // Optional group per favourite ("Eğitim", "Yedekler"…). Members of a group are kept next to each other in `favs`.
@@ -701,13 +706,13 @@ async function renderList() {
     <div class="section-head"><h2>Türkiye meydanları</h2><span class="count">${list.length}</span></div>
     <div class="filters">
       <input id="lf" type="search" placeholder="Filtrele…" aria-label="Meydan filtrele" autocomplete="off">
-      <div class="seg" role="group" aria-label="Tür">${[['all', 'Tümü'], ['mil', 'Askeri'], ['civ', 'Sivil']].map(([k, l], i) => html`<button data-action="seg" data-k="${k}" aria-pressed="${i === 0}">${l}</button>`)}</div>
+      <div class="seg" role="group" aria-label="Tür">${USES.map(([k, l], i) => html`<button data-action="seg" data-k="${k}" aria-pressed="${i === 0}">${l}</button>`)}</div>
     </div>
     <ul id="aplist" class="ap-list"></ul>`);
   listKind = 'all';
   const paint = (paintList = () => {
     const q = norm($('#lf').value.trim());
-    const rows = list.filter((s) => (listKind === 'all' || (listKind === 'mil') === !!s.mil) && (!q || norm(`${s.id} ${s.iata || ''} ${s.name} ${s.site}`).includes(q)));
+    const rows = list.filter((s) => (listKind === 'all' || useOf(s) === listKind) && (!q || norm(`${s.id} ${s.iata || ''} ${s.name} ${s.site}`).includes(q)));
     $('#aplist').innerHTML = val(rows.map((s) => html`<li><a href="#/ap/${s.id}"><span class="icao">${s.id}</span><span class="ap-name">${s.name}<small>${s.site}</small></span>${milBadge(s)}<span class="muted small">${s.elev?.toLocaleString('tr-TR')} ft</span></a>${favBtn(s.id)}</li>`));
   });
   $('#lf').addEventListener('input', paint);
@@ -854,7 +859,7 @@ function paintMap() {
     ar.classList.toggle('nodir', dir == null);
     if (dir != null) ar.setAttribute('transform', `rotate(${(dir + 180) % 360})`);
     const i = ilOf[g.dataset.id];
-    if (cls && !info.old && i >= 0 && (kind === 'all' || (kind === 'mil') === g.classList.contains('mil'))) worst[i] = Math.max(worst[i] ?? 0, CLS.indexOf(cls));
+    if (cls && !info.old && i >= 0 && (kind === 'all' || g.classList.contains(kind))) worst[i] = Math.max(worst[i] ?? 0, CLS.indexOf(cls));
   }
   svg.querySelectorAll('.il').forEach((p, i) => p.setAttribute('class', `il${worst[i] != null ? ` C-${CLS[worst[i]]}` : ''}${p.classList.contains('sel') ? ' sel' : ''}`));
   $('#legend').innerHTML = val(html`${CLS.map((c, i) => html`<span><i class="lg ${c}"></i>${LAYER_LEG[mapLayer][i]}</span>`)}<span><i class="lg NA"></i>Veri yok</span>
@@ -871,7 +876,7 @@ async function renderMap() {
   const seg = (action, items, cur) => html`${items.map(([k, l]) => html`<button data-action="${action}" data-k="${k}" aria-pressed="${k === cur}">${l}</button>`)}`;
   view.innerHTML = val(html`
     <div class="section-head"><h2>Harita</h2><span class="count">${list.length}</span>
-      <div class="seg" role="group" aria-label="Tür">${seg('mapseg', [['all', 'Tümü'], ['mil', 'Askeri'], ['civ', 'Sivil']], 'all')}</div></div>
+      <div class="seg" role="group" aria-label="Tür">${seg('mapseg', USES, 'all')}</div></div>
     <section class="card map-card">
       <div class="map-tools">
         <div class="seg" role="group" aria-label="Katman">${seg('maplayer', LAYERS, mapLayer)}</div>
@@ -883,7 +888,7 @@ async function renderMap() {
         <g class="grat">${raw(grid)}</g>
         <g class="iller">${raw(ILLER.map(([n, d], i) => `<path class="il" data-action="mapil-sel" data-i="${i}" d="${d}"><title>${esc(n)}</title></path>`).join(''))}</g>
         <g id="sigpoly"></g>
-        <g id="dots">${list.map((s) => html`<g class="st ${s.mil ? 'mil' : 'civ'} NA" data-action="mapsel" data-id="${s.id}" tabindex="0" role="button" aria-label="${s.id} ${s.name}" transform="translate(${mx(s.lon)} ${my(s.lat)})"><g class="dz">
+        <g id="dots">${list.map((s) => html`<g class="st ${useOf(s)} NA" data-action="mapsel" data-id="${s.id}" tabindex="0" role="button" aria-label="${s.id} ${s.name}" transform="translate(${mx(s.lon)} ${my(s.lat)})"><g class="dz">
           <circle class="hit" r="13"/><g class="warrow nodir"><path d="M0 -19L5 -10L-5 -10Z"/></g>
           ${s.mil ? html`<rect class="dot" x="-6" y="-6" width="12" height="12" rx="2" transform="rotate(45)"/>` : html`<circle class="dot" r="6"/>`}
           ${isFav(s.id) ? html`<circle class="favring" r="10"/>` : ''}<text class="dg" y="3"></text><text class="trend" x="9" y="-6"></text><text class="nm" y="20">${s.id}</text></g></g>`)}</g>
@@ -1270,6 +1275,21 @@ setInterval(() => {
 navigator.serviceWorker?.addEventListener('message', (e) => {
   if (e.data?.type === 'open') location.hash = new URL(e.data.url, location.origin).hash || '#/';
 });
+
+// ...and picks up a target left by the service worker when the app comes back to the front.
+async function takeNav() {
+  try {
+    const c = await caches.open('metnot-nav');
+    const r = await c.match('/__nav');
+    if (!r) return;
+    await c.delete('/__nav');
+    const { url, t } = await r.json();
+    if (Date.now() - t < 120000) location.hash = new URL(url, location.origin).hash || '#/';
+  } catch { /* no Cache API: the message path still works */ }
+}
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') takeNav(); });
+addEventListener('pageshow', takeNav);
+addEventListener('focus', takeNav);
 
 function chooseLang(l) {
   setLang(l);

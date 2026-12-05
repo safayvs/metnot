@@ -52,6 +52,7 @@ export const EN = {
   'km/sa': 'km/h', 'Güneş': 'Sun', 'Diğer': 'Other',
   'Test bildirimi gönder': 'Send test notification', 'Test bildirimi gönderildi': 'Test notification sent',
   'Test bildirimi gönderilemedi': 'Could not send test notification', 'Bildirim servisi hata döndürdü: {s} {r}': 'Push service returned an error: {s} {r}',
+  'Tümü': 'All', 'Sivil': 'Civil', 'Askeri': 'Military', 'Ortak': 'Joint', 'Kapalı': 'Closed',
   'Veri kaynakları': 'Data sources',
   'MGM Hezarfen RASAT — METAR, SPECI, TAF (askeri meydanlar dahil)': 'MGM Hezarfen RASAT — METAR, SPECI, TAF (including military airfields)',
   'NOAA aviationweather.gov — METAR, TAF, meydan/pist bilgisi': 'NOAA aviationweather.gov — METAR, TAF, airport/runway data',

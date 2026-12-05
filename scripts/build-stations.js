@@ -2,6 +2,7 @@
 // Sources: aviationweather.gov stationinfo + airport, MGM RASAT for Turkish names.
 // Run: node scripts/build-stations.js   (re-run when airports change; output is committed)
 import { writeFile } from 'node:fs/promises';
+import { classify } from './classification.js';
 
 const AWC = 'https://aviationweather.gov/api/data';
 const get = async (url, type = 'json') => {
@@ -38,11 +39,11 @@ const out = stations
       lat: s.lat,
       lon: s.lon,
       elev: Math.round((a?.elev ?? s.elev) * 3.28084), // ft
-      mil: a?.owner === 'M' || undefined,
       rwy: a?.runways?.map((r) => ({ id: r.id, dim: r.dimension, surf: r.surface, alignment: r.alignment })),
       freqs: a?.freqs || undefined,
     };
   })
+  .map(classify)
   .sort((x, y) => x.id.localeCompare(y.id));
 
 await writeFile(new URL('../web/stations.json', import.meta.url), JSON.stringify(out));

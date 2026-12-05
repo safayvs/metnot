@@ -1,12 +1,12 @@
 // App shell offline cache. API data is not cached here: the app keeps the last response itself
 // so it can mark it as stale.
-const CACHE = 'metnot-v15';
+const CACHE = 'metnot-v16';
 const SHELL = ['/', '/app.js', '/wx.js', '/tpl.js', '/charts.js', '/mapkit.js', '/i18n.js', '/stations.json', '/fonts/InterVariable.woff2', '/manifest.webmanifest', '/icon.svg', '/icon-192.png', '/icon-512.png', '/icon-maskable-512.png', '/apple-touch-icon.png', '/favicon-32.png', '/tr-iller.js'];
 
 // skipWaiting + claim: a new worker (e.g. one that can show push notifications) takes over at once, not after every window is closed.
 self.addEventListener('install', (e) => e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting())));
 self.addEventListener('activate', (e) =>
-  e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k !== CACHE).map((k) => caches.delete(k)))).then(() => self.clients.claim())),
+  e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k.startsWith('metnot-v') && k !== CACHE).map((k) => caches.delete(k)))).then(() => self.clients.claim())),
 );
 self.addEventListener('fetch', (e) => {
   const url = new URL(e.request.url);
@@ -42,10 +42,13 @@ self.addEventListener('push', (e) => e.waitUntil((async () => {
 self.addEventListener('notificationclick', (e) => {
   e.notification.close();
   const url = e.notification.data?.url || '/';
-  // WindowClient.navigate() is unreliable on iOS, so an open app is told where to go by message; a closed one is opened at the URL.
-  e.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(async (cs) => {
+  // iOS may report no window for a backgrounded app (and then ignores openWindow's URL), so the target is also
+  // left in the cache for the app to pick up when it comes to the front; an open window is told by message.
+  e.waitUntil((async () => {
+    await (await caches.open('metnot-nav')).put('/__nav', new Response(JSON.stringify({ url, t: Date.now() })));
+    const cs = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
     if (!cs.length) return self.clients.openWindow(url);
     cs[0].postMessage({ type: 'open', url });
     await cs[0].focus().catch(() => {});
-  }));
+  })());
 });

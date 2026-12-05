@@ -343,3 +343,14 @@ test('service worker: handles push and notification clicks, and takes over at on
   for (const ev of ["'push'", "'notificationclick'", "'fetch'"]) assert.ok(sw.includes(`addEventListener(${ev}`), ev);
   assert.ok(sw.includes('showNotification') && sw.includes('skipWaiting') && sw.includes('clients.claim'));
 });
+
+test('stations.json: civil, military, joint and closed aerodromes are classified', async () => {
+  const { readFile } = await import('node:fs/promises');
+  const list = JSON.parse(await readFile(new URL('../web/stations.json', import.meta.url), 'utf8'));
+  const by = Object.fromEntries(list.map((s) => [s.id, s]));
+  for (const id of ['LTAB', 'LTAD', 'LTAG', 'LTBI', 'LTBX']) assert.equal(by[id].mil, true, id); // pure military
+  for (const id of ['LTAN', 'LTCC', 'LTAU', 'LTAT', 'LTBQ']) assert.ok(by[id].joint && !by[id].mil, id); // civil airport + air base
+  for (const id of ['LTAC', 'LTFM', 'LTFJ', 'LTCK', 'LTCE']) assert.ok(!by[id].mil && !by[id].joint, id); // civil
+  assert.ok(by.LTAF.closed && by.LTBA.closed !== true);
+  assert.ok(list.every((s) => [s.mil, s.joint, s.closed].filter(Boolean).length <= 1)); // never two at once
+});

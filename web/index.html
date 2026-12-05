@@ -440,7 +440,8 @@
     #map .favring { fill: none; stroke: var(--warn); stroke-width: 2; }
     #map .st:hover .dot, #map .st:focus-visible .dot { stroke: var(--fg); }
     #map .st.sel .dot { stroke: var(--fg); stroke-width: 2.5; }
-    #map[data-kind="mil"] .st.civ, #map[data-kind="civ"] .st.mil { display: none; }
+    #map:not([data-kind="all"]) .st { display: none; }
+    #map[data-kind="civ"] .st.civ, #map[data-kind="mil"] .st.mil, #map[data-kind="joint"] .st.joint { display: inline; }
     #map .mlabel { fill: var(--fg); font: 700 calc(13px * var(--inv, 1)) var(--mono); paint-order: stroke; stroke: var(--bg); stroke-width: calc(4px * var(--inv, 1)); pointer-events: none; }
     .legend { display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: center; margin: 8px 4px 0; font-size: 12.5px; color: var(--fg2); }
     .legend .lg { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 5px; background: var(--fg3); }
