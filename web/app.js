@@ -445,6 +445,7 @@ function briefText(id, info, m, d, taf, t) {
 }
 let tokens = []; // explanations for the raw METAR currently on screen
 
+const TOK_HINT = html`<span class="muted">Bir gruba dokunun, anlamı burada görünsün.</span>`;
 function metarBlock(m, d, info, now) {
   const ceil = ceiling(d);
   const base = lowestBase(d);
@@ -457,8 +458,8 @@ function metarBlock(m, d, info, now) {
       <div class="card-head"><h2>METAR${d.type === 'SPECI' ? ' (SPECI)' : ''}</h2>${d.cor ? html`<span class="tag">Düzeltilmiş</span>` : ''}${d.auto ? html`<span class="tag">Otomatik</span>` : ''}
         <button class="icon-btn" data-action="copy" data-text="${m}" aria-label="METAR'ı kopyala">${ic.copy}</button></div>
       <div class="raw tokens" role="group" aria-label="METAR grupları — açıklama için dokunun">${tokens.map((x, i) =>
-        html`<button class="tok k-${x.kind}" data-action="tok" data-i="${i}" aria-describedby="tokx">${x.t}</button> `)}</div>
-      <div id="tokx" class="tok-x" aria-live="polite"><span class="muted">Bir gruba dokunun, anlamı burada görünsün.</span></div>
+        html`<button class="tok k-${x.kind}${x.g != null ? ' grp' : ''}" data-action="tok" data-i="${i}" aria-describedby="tokx">${x.t}</button> `)}</div>
+      <div id="tokx" class="tok-x" aria-live="polite">${TOK_HINT}</div>
 
       <div class="hz">${hz.length ? hz.map((h) => html`<span class="hz-chip ${h.lvl}">${ic.warn}${h.text}</span>`) : html`<span class="hz-chip ok">Belirgin risk işareti yok</span>`}</div>
       <p class="summary">${summaryTR(d)}</p>
@@ -1124,6 +1125,13 @@ function route() {
   return renderPano();
 }
 
+// Tapping anywhere except a METAR group (or its explanation) clears the explanation.
+document.addEventListener('click', (e) => {
+  const x = $('#tokx');
+  if (!x || e.target.closest('.tok, #tokx')) return;
+  document.querySelectorAll('.tok.sel').forEach((b) => b.classList.remove('sel'));
+  x.innerHTML = val(TOK_HINT);
+});
 document.addEventListener('click', async (e) => {
   const el = e.target.closest('[data-action]');
   if (!el) return;
@@ -1150,8 +1158,10 @@ document.addEventListener('click', async (e) => {
   } else if (action === 'tok') {
     const x = tokens[+el.dataset.i];
     document.querySelectorAll('.tok.sel').forEach((b) => b.classList.remove('sel'));
-    el.classList.add('sel');
-    $('#tokx').innerHTML = val(html`<b class="mono k-${x.kind}">${x.t}</b> ${x.text}`);
+    const grp = x.g == null ? [x] : tokens.filter((y) => y.g === x.g);
+    document.querySelectorAll('.tok').forEach((b) => { if (grp.includes(tokens[+b.dataset.i])) b.classList.add('sel'); });
+    $('#tokx').innerHTML = val(grp.length === 1 ? html`<b class="mono k-${x.kind}">${x.t}</b> ${x.text}`
+      : html`<b class="mono k-${x.kind}">${grp.map((y) => y.t).join(' ')}</b> ${grp[0].gtext || grp.map((y) => y.text).join(' ')}`);
   } else if (action === 'mapsel') {
     mapSelect(id);
   } else if (action === 'mapseg') {

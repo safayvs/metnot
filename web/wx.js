@@ -384,7 +384,7 @@ export function explainTokens(raw) {
   let sec = 'main';
   let icaoSeen = false;
   let rwy = null; // runway named by the last RWYnn group inside the remarks
-  return toks.map((t, i) => {
+  const out = toks.map((t, i) => {
     let m;
     const e = (kind, text) => ({ t, kind, text, sec });
     if (t === 'RMK') { sec = 'rmk'; return e('rmk', 'Bu noktadan sonrası ek notlardır (RMK).'); }
@@ -438,6 +438,26 @@ export function explainTokens(raw) {
     if (t === 'WS') return e('wx', 'Rüzgâr kesmesi (windshear) bildirildi.');
     return e('unk', 'Bu grup tanınamadı.');
   });
+  // Groups that only make sense together are tapped together: "RWY29 32006KT 260V010" in the remarks,
+  // and a wind with its direction variation. g = index of the first token of the group.
+  const VAR = /^\d{3}V\d{3}$/;
+  out.forEach((x, i) => {
+    if (x.g != null) return;
+    const wind = WIND.test(x.t) && VAR.test(toks[i + 1] || '') ? [i, i + 1] : null;
+    const rwy = x.sec === 'rmk' && /^RWY\d{2}[LRC]?$/.test(x.t) ? [i] : null;
+    if (rwy) for (let j = i + 1; j < toks.length && out[j].sec === 'rmk' && (WIND.test(toks[j]) || VAR.test(toks[j])); j++) rwy.push(j);
+    const idx = rwy && rwy.length > 1 ? rwy : wind;
+    if (!idx) return;
+    for (const j of idx) out[j].g = i;
+    // One plain sentence for the whole group instead of a line per token.
+    const w = idx.map((j) => toks[j]).find((t) => WIND.test(t));
+    const v = idx.map((j) => toks[j].match(VAR)).find(Boolean);
+    if (w) {
+      const s = windSentence(decodeMetar(w, { group: true }).wind, { kmh: true });
+      out[i].gtext = `${rwy ? `Pist ${x.t.slice(3)}: r${s.slice(1)}` : s}${v ? `; yönü ${v[0].slice(0, 3)}° ile ${v[0].slice(4)}° arasında değişiyor` : ''}.`;
+    }
+  });
+  return out;
 }
 
 // ---- TAF vs observation ----

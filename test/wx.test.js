@@ -297,3 +297,13 @@ test('push: with "every report" off, only real events notify', async () => {
   const th = diffSub({ ids: ['LTAD'], last: { LTAD: a }, types: { newObs: false, cat: false }, th: { vis: 3000 } }, { LTAD: { metar: [bad] } }, now).items;
   assert.match(th[0].body, /eşik aşıldı/);
 });
+
+test('explainTokens: remark runway wind groups are tapped together', () => {
+  const t = explainTokens('METAR LTAD 050950Z VRB03KT 9999 Q1021 RMK RWY29 32006KT 260V010 RWY11 30005KT');
+  const g = (s) => t.filter((x) => x.g === t.findIndex((y) => y.t === s)).map((x) => x.t);
+  assert.deepEqual(g('RWY29'), ['RWY29', '32006KT', '260V010']);
+  assert.deepEqual(g('RWY11'), ['RWY11', '30005KT']);
+  assert.equal(t.find((x) => x.t === 'Q1021').g, undefined);
+  const w = explainTokens('METAR LTFM 051020Z 03012KT 340V050 9999').filter((x) => x.g != null).map((x) => x.t);
+  assert.deepEqual(w, ['03012KT', '340V050']);
+});
