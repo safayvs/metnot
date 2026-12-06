@@ -31,13 +31,23 @@ export async function fromRasat(ids, hours = 0) {
   for (let i = 0; i < ids.length; i += RASAT_CHUNK) chunks.push(ids.slice(i, i + RASAT_CHUNK));
   const parts = await Promise.all(chunks.map(async (part) => {
     const q = part.map((i) => `stations=${i}`).join('&');
-    // RASAT sometimes answers 200 with an empty page (or very slowly): try twice before believing "no reports".
-    for (let attempt = 0; ; attempt++) {
-      const r = await fetch(`${RASAT}?${q}&obsType=1&obsType=2&hours=${hours}`, { headers: UA, signal: AbortSignal.timeout(9000) }).catch((e) => { if (attempt) throw e; return null; });
-      if (r && !r.ok && attempt) throw new Error(`RASAT ${r.status}`);
-      const out = r?.ok ? parseRasat(await r.text(), part) : null;
-      if (out && (Object.values(out).some((s) => s.metar.length || s.taf.length) || attempt)) return out;
-    }
+    // RASAT sometimes answers 200 with an empty page, or takes 5-15 s: a second identical request starts after 5 s
+    // (first success wins, 20 s cap), and an empty page is retried once before believing "no reports".
+    const url = `${RASAT}?${q}&obsType=1&obsType=2&hours=${hours}`;
+    const one = async () => {
+      const r = await fetch(url, { headers: UA, signal: AbortSignal.timeout(20000) });
+      if (!r.ok) throw new Error(`RASAT ${r.status}`);
+      return parseRasat(await r.text(), part);
+    };
+    const hedged = () => {
+      let done = false;
+      const a = one().then((o) => { done = true; return o; });
+      const b = new Promise((res) => setTimeout(res, 5000)).then(() => (done ? a : one())); // a failure of `a` still lets b run
+      return Promise.any([a, b]).catch((e) => { throw e.errors?.[0] || e; });
+    };
+    const out = await hedged();
+    if (Object.values(out).some((s) => s.metar.length || s.taf.length)) return out;
+    return hedged();
   }));
   return Object.assign({}, ...parts);
 }
