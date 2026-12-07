@@ -50,7 +50,7 @@ export const EN = {
   'Veriler 5 dakika (rapor saatlerinde 1 dakika) önbellekte tutulur. Çevrimdışıyken son alınan veri gösterilir ve bu açıkça belirtilir.': 'Data is cached for 5 minutes (1 minute around report times). When offline the last received data is shown and clearly marked.',
   'Bilgilendirme amaçlıdır; operasyonel kullanım için değildir. Resmi meteoroloji brifingi, AIP veya NOTAM\'ın yerini tutmaz.': 'For information only; not for operational use. Not a substitute for an official weather briefing, AIP or NOTAM.',
   'km/sa': 'km/h', 'Güneş': 'Sun', 'Diğer': 'Other',
-  'Rahatsız etmeyin': 'Do not disturb', 'Sessiz saatler': 'Quiet hours', 'Başlangıç': 'From', 'Bitiş': 'Until',
+  'Haritada göster': 'Show on map', 'Rahatsız etmeyin': 'Do not disturb', 'Sessiz saatler': 'Quiet hours', 'Başlangıç': 'From', 'Bitiş': 'Until',
   'Bu saatler arasında bildirim gönderilmez.': 'No notifications are sent between these times.',
   'Test bildirimi gönder': 'Send test notification', 'Test bildirimi gönderildi': 'Test notification sent',
   'Test bildirimi gönderilemedi': 'Could not send test notification', 'Bildirim servisi hata döndürdü: {s} {r}': 'Push service returned an error: {s} {r}',

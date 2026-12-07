@@ -268,6 +268,7 @@
     .hero-rwy { list-style: none; margin: 10px 0 0; padding: 8px 0 0; border-top: 1px solid var(--line); display: grid; gap: 4px; font-size: 13px; }
     .hero-rwy li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; }
     .hero-rwy b { font-family: var(--mono); min-width: 50px; color: var(--acc); }
+    .srclink { color: var(--acc); text-decoration: underline; text-underline-offset: 2px; } .srclink svg { width: 11px; height: 11px; vertical-align: -1px; }
     .hero-meta { display: flex; flex-wrap: wrap; gap: 4px 16px; margin-top: 8px; font-size: 13px; color: var(--fg2); }
     pre.raw { margin: 0 0 14px; padding: 12px 14px; background: var(--bg2); border: 1px solid var(--line); border-radius: var(--rs);
       font: 14px/1.6 var(--mono); color: var(--acc); white-space: pre-wrap; word-break: break-word; }
@@ -475,7 +476,11 @@
     #map .sig[data-h="TURB"] .sigarea { fill: rgba(255, 170, 60, .16); stroke: #ffaa3c; }
     #map .sig[data-h="ICE"] .sigarea { fill: rgba(90, 200, 255, .16); stroke: #5ac8ff; }
     #map .sig[data-h="VA"] .sigarea, #map .sig[data-h="RDOACT"] .sigarea { fill: rgba(200, 110, 255, .18); stroke: #c86eff; }
-    #map .sig.sel .sigarea { stroke-width: 3; stroke-dasharray: none; }
+    #map .sig.sel .sigarea { stroke-width: 3; stroke-dasharray: none; fill-opacity: 1.7; }
+    .sig-no { display: inline-grid; place-items: center; min-width: 22px; height: 22px; border-radius: 11px; background: var(--ifr); color: #fff; font: 700 12px var(--mono); }
+    .sig-show { margin-left: auto; }
+    #map .sig.blink .sigarea { animation: sigblink .8s ease-in-out 4; } @keyframes sigblink { 50% { fill-opacity: 0; stroke-opacity: .25; } }
+    @media (prefers-reduced-motion: reduce) { #map .sig.blink .sigarea { animation: none; } }
     #map .siglab { cursor: pointer; } #map .siglab text { fill: var(--fg); font: 700 11px var(--mono); text-anchor: middle; paint-order: stroke; stroke: var(--bg); stroke-width: 3.5px; }
     li.sig.flash { animation: sigflash 1.4s ease-out; } @keyframes sigflash { from { background: rgba(255, 90, 103, .28); } to { background: transparent; } }
     #map .st { cursor: pointer; outline: none; } #map .hit { fill: transparent; }

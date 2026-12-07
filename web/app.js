@@ -448,7 +448,7 @@ async function renderDetail(id) {
         <div class="hero-meta">
           ${t ? html`<span>Rasat <b>${hhmmZ(t)}</b> <span class="${min > STALE_MIN ? 'stale' : 'muted'}">${ageText(now - t)}</span></span>` : ''}
           ${info ? html`<span class="muted">${ic.sun} ${sunNote(info, now)}</span>` : ''}
-          ${st?.source ? html`<span class="muted">Kaynak: ${st.source}${wx.offline ? ' (çevrimdışı kopya)' : ''}</span>` : ''}
+          ${st?.source ? html`<span class="muted">Kaynak: <a class="srclink" target="_blank" rel="noopener" href="${st.source === 'MGM RASAT' ? `https://rasat.mgm.gov.tr/result?stations=${id}&obsType=1&obsType=2&hours=0` : `https://aviationweather.gov/data/metar/?ids=${id}&taf=1`}">${st.source} ${ic.ext}</a>${wx.offline ? ' (çevrimdışı kopya)' : ''}</span>` : ''}
         </div>
         ${info?.rwy?.length ? html`<ul class="hero-rwy" aria-label="${tt('Pistler')}">${info.rwy.map((r) => html`<li><b>${r.id}</b><span>${rwyDim(r.dim)}</span><span class="muted">${[RWY_SURF[r.surf] || r.surf, info.elev != null ? `${info.elev.toLocaleString('tr-TR')} ft MSL` : ''].filter(Boolean).join(' · ')}</span></li>`)}</ul>` : ''}
       </div>
@@ -836,17 +836,17 @@ function loadSigmets() {
   return sigmetMemo.p;
 }
 
-const sigmetItem = (g) => html`<li class="sig" id="sig-${g.id}">
-  <div class="sig-top"><span class="tag bad-tag">${HAZ_TR[g.hazard] || g.hazard}</span>
+const sigmetItem = (g, no) => html`<li class="sig" id="sig-${g.id}">
+  <div class="sig-top">${no ? html`<span class="sig-no">${no}</span>` : ''}<span class="tag bad-tag">${HAZ_TR[g.hazard] || g.hazard}</span>
     <b>${QUAL_TR[g.qualifier] || g.qualifier || ''}</b>
-    <span class="muted small">${g.base != null || g.top != null ? `${flText(g.base ?? 0)} – ${flText(g.top)}` : ''}</span></div>
+    <span class="muted small">${g.base != null || g.top != null ? `${flText(g.base ?? 0)} – ${flText(g.top)}` : ''}</span>${no && g.coords.length > 2 ? html`<button class="btn ghost sm sig-show" data-action="sigmap" data-sid="${g.id}">${tt('Haritada göster')}</button>` : ''}</div>
   <div class="small muted">${g.fir} FIR · ${hhmmTR(new Date(g.to * 1000))} TR’ye kadar${g.spd && g.spd !== '0' && DIR8[g.dir] ? ` · ${DIR8[g.dir]} yönüne ${g.spd} kt hızla ilerliyor` : ''}${g.chng === 'INTSF' ? ' · şiddetleniyor' : g.chng === 'WKN' ? ' · zayıflıyor' : ''}</div>
   <div class="sig-b" data-view="exp"><div class="seg" role="tablist"><button class="on" data-action="gview" data-v="exp">${tt('Açıklama')}</button><button data-action="gview" data-v="raw">${tt('Ham metin')}</button></div>
     <dl class="sig-exp">${explainSigmet(g).map((x) => html`<div><dt>${x.label}</dt><dd>${x.text}</dd></div>`)}</dl><pre class="raw sig-raw">${g.raw}</pre></div></li>`;
 
-function sigmetCard(list, title) {
+function sigmetCard(list, title, numbered) {
   return html`<section class="card warn-card"><div class="card-head"><h2>${ic.warn} ${title}</h2><span class="count">${list.length}</span></div>
-    <ul class="sigs">${list.map(sigmetItem)}</ul><p class="muted small">Kaynak: NOAA AWC uluslararası SIGMET. Resmi brifing yerine geçmez.</p></section>`;
+    <ul class="sigs">${list.map((g, i) => sigmetItem(g, numbered ? i + 1 : 0))}</ul><p class="muted small">Kaynak: NOAA AWC uluslararası SIGMET. Resmi brifing yerine geçmez.</p></section>`;
 }
 
 // ---------- NOTAM ----------
@@ -983,13 +983,13 @@ async function renderMap() {
     mapInfo[s.id] = { d: decodeMetar(m), t, old: !t || (now - t) / 60000 > STALE_MIN, prevD: p && decodeMetar(p), prevT: p && obsDate(p, now) };
   }
   paintMap();
-  $('#sigpoly').innerHTML = val(sigs.filter((g) => g.coords.length > 2).map((g) => {
+  $('#sigpoly').innerHTML = val(sigs.map((g, i) => [g, i + 1]).filter(([g]) => g.coords.length > 2).map(([g, no]) => {
     const c = [g.coords.reduce((a, p) => a + p[0], 0) / g.coords.length, g.coords.reduce((a, p) => a + p[1], 0) / g.coords.length];
     return html`<g class="sig" data-sid="${g.id}" data-h="${g.hazard}"><path class="sigarea" data-action="sigsel" data-sid="${g.id}" d="${raw(mpath(g.coords.map(([la, lo]) => [lo, la])))}"><title>${HAZ_TR[g.hazard] || g.hazard}</title></path>
-      <g transform="translate(${mx(c[1])} ${my(c[0])})"><g class="dz siglab" data-action="sigsel" data-sid="${g.id}"><text y="4">${g.hazard}</text></g></g></g>`;
+      <g transform="translate(${mx(c[1])} ${my(c[0])})"><g class="dz siglab" data-action="sigsel" data-sid="${g.id}"><text y="4">${no} · ${g.hazard}</text></g></g></g>`;
   }));
   const sl = $('#maplist');
-  if (sl) sl.innerHTML = sigs.length ? val(sigmetCard(sigs, tt('Haritadaki SIGMET'))) : '';
+  if (sl) sl.innerHTML = sigs.length ? val(sigmetCard(sigs, tt('Haritadaki SIGMET'), true)) : '';
   $('#map')?.classList.remove('ld');
   const failed = res.filter((r) => !r).length;
   setStatus(failed ? 'Bazı meydanlar alınamadı' : '', failed ? 'warn' : '');
@@ -1446,6 +1446,17 @@ document.addEventListener('click', async (e) => {
     document.querySelector(`#map .sig[data-sid="${sid}"]`)?.classList.add('sel');
     const li = document.getElementById(`sig-${sid}`);
     if (li) { li.scrollIntoView({ block: 'center', behavior: 'smooth' }); li.classList.remove('flash'); void li.offsetWidth; li.classList.add('flash'); }
+  } else if (action === 'sigmap') {
+    const g = document.querySelector(`#map .sig[data-sid="${el.dataset.sid}"]`);
+    if (g) {
+      document.querySelectorAll('#map .sig.sel').forEach((x) => x.classList.remove('sel'));
+      g.classList.add('sel');
+      g.classList.remove('blink'); void g.getBoundingClientRect(); g.classList.add('blink');
+      setTimeout(() => g.classList.remove('blink'), 3200);
+      const b = g.querySelector('.sigarea').getBBox();
+      mapCtl.focus(b.x + b.width / 2, b.y + b.height / 2, Math.min(4, Math.max(1.5, 260 / Math.max(b.width, b.height))));
+      $('#map').scrollIntoView({ block: 'center', behavior: 'smooth' });
+    }
   } else if (action === 'mapseg') {
     $('#map').dataset.kind = el.dataset.k;
     document.querySelectorAll('[data-action="mapseg"]').forEach((x) => x.setAttribute('aria-pressed', String(x === el)));
