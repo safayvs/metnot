@@ -614,6 +614,7 @@
     pre.sig-raw { font-size: 12.5px; margin: 0; white-space: pre-wrap; overflow-x: auto; }
     /* skeleton loading: shimmering blocks in the shape of the real cards */
     .sk { display: block; border-radius: 8px; background: linear-gradient(90deg, var(--card2) 30%, color-mix(in srgb, var(--line2) 60%, var(--card2)) 50%, var(--card2) 70%); background-size: 250% 100%; animation: sk-shimmer 1.5s ease-in-out infinite; }
+    #favs.in { animation: sk-in .35s ease-out; } @keyframes sk-in { from { opacity: 0; transform: translateY(4px); } }
     @keyframes sk-shimmer { from { background-position: 125% 0; } to { background-position: -125% 0; } }
     .sk-pill { width: 46px; height: 24px; border-radius: 999px; margin-left: auto; }
     .sk-card { pointer-events: none; } .sk-card.card { display: flex; flex-direction: column; gap: 10px; }

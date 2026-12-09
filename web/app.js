@@ -269,6 +269,7 @@ const searchBox = (autofocus) => html`
   </div>`;
 
 // ---------- views ----------
+let panoWarm = false; // false on a cold start: skeleton first, then the data (cached cards only when coming back inside the app)
 async function renderPano() {
   setTitle(tt('Pano'));
   view.innerHTML = val(html`
@@ -287,7 +288,7 @@ async function renderPano() {
   // Show the last answer at once, then replace it with the fresh one - but only a recent one: after a long
   // break the loading skeleton is better than "15 h old" cards flashing up first.
   const old = store.get(`metnot.cache:${path}`, null);
-  if (old?.stations && Date.now() - new Date(old.fetchedAt) < 30 * 60000 && Object.values(old.stations).some((x) => x.metar?.length) && $('#favs')) {
+  if (panoWarm && old?.stations && Date.now() - new Date(old.fetchedAt) < 30 * 60000 && Object.values(old.stations).some((x) => x.metar?.length) && $('#favs')) {
     $('#favs').innerHTML = val(grouped(favs, (id) => favCard(id, old.stations[id], new Date())));
 
   }
@@ -296,6 +297,8 @@ async function renderPano() {
     if (!$('#favs')) return; // user left the page while this loaded
     const now = new Date();
     $('#favs').innerHTML = val(grouped(favs, (id) => favCard(id, data.stations[id], now)));
+    panoWarm = true;
+    $('#favs').classList.remove('in'); void $('#favs').offsetWidth; $('#favs').classList.add('in');
     setStatus(offline ? `${tt('Çevrimdışı — son veri')} ${hhmmZ(new Date(data.fetchedAt))}` : '', offline ? 'warn' : '');
   } catch {
     if (!$('#favs')) return;
