@@ -284,9 +284,10 @@ async function renderPano() {
   if (!favs.length) return setStatus('');
   await catalogReady;
   const path = `/api/wx?ids=${favs.join(',')}`;
-  // Show the last answer at once (cards carry their own age), then replace it with the fresh one.
+  // Show the last answer at once, then replace it with the fresh one - but only a recent one: after a long
+  // break the loading skeleton is better than "15 h old" cards flashing up first.
   const old = store.get(`metnot.cache:${path}`, null);
-  if (old?.stations && Object.values(old.stations).some((x) => x.metar?.length) && $('#favs')) {
+  if (old?.stations && Date.now() - new Date(old.fetchedAt) < 30 * 60000 && Object.values(old.stations).some((x) => x.metar?.length) && $('#favs')) {
     $('#favs').innerHTML = val(grouped(favs, (id) => favCard(id, old.stations[id], new Date())));
 
   }
