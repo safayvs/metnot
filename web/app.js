@@ -23,6 +23,7 @@ const store = {
   set: (k, v) => localStorage.setItem(k, JSON.stringify(v)),
 };
 const FAV = 'metnot.favs';
+const LAST = 'metnot.last';
 const SET = 'metnot.settings';
 let favs = store.get(FAV, store.get('metnot.ids', ['LTAD', 'LTAC', 'LTFM', 'LTBI']));
 let settings = { autoRefresh: true, theme: 'auto', speed: 'kt', alt: 'ft', press: 'hPa', xw: 15, alerts: false, push: false, notif: {}, ...store.get(SET, {}) };
@@ -274,6 +275,7 @@ async function renderPano() {
   setTitle(tt('Pano'));
   view.innerHTML = val(html`
     ${searchBox(false)}
+    <div id="lastap"></div>
     <div class="section-head"><h2>${tt('Favoriler')}</h2><span class="count">${favs.length}</span>
       <button class="btn ghost sm" data-action="refresh">${ic.refresh}${tt('Yenile')}</button></div>
     <div id="favs" class="fav-grid">${grouped(favs, skFav)}</div>
@@ -281,6 +283,10 @@ async function renderPano() {
       <div class="chips">${['LTAD', 'LTAC', 'LTFM', 'LTBI', 'LTAE'].map((i) => html`<button class="chip" data-action="fav-add" data-id="${i}">${i}</button>`)}</div></div>` : ''}
     <div id="sigs"></div>`);
   mountSearch(view);
+  catalogReady.then(() => { // the aerodrome looked at last, unless it is already a favourite card on this page
+    const last = store.get(LAST, null), s = catalog[last];
+    if (s && !isFav(last) && $('#lastap')) $('#lastap').innerHTML = val(html`<a class="lastap" href="#/ap/${last}"><span class="muted small">${tt('Son baktığınız')}</span><b class="icao">${last}</b><span class="lastap-n">${s.name}</span>${ic.next}</a>`);
+  });
   loadSigmets().then((l) => { if (l.length && $('#sigs')) $('#sigs').innerHTML = val(sigmetCard(l, 'Türkiye SIGMET')); });
   if (!favs.length) return setStatus('');
   await catalogReady;
@@ -421,6 +427,7 @@ async function renderDetail(id) {
   setTitle(id);
   view.innerHTML = val(html`<div class="detail-top"><a class="btn ghost sm" href="#/">${ic.back}Pano</a></div>${skDetail(id)}`);
   const [wx, info] = await Promise.all([api(`/api/wx?ids=${id}&hours=24`).catch(() => null), airport(id)]);
+  if (info) store.set(LAST, id);
   if (location.hash !== `#/ap/${id}`) return; // user navigated away meanwhile
   const now = new Date();
   const st = wx?.data.stations[id];

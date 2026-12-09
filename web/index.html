@@ -547,6 +547,8 @@
     .empty.err > .ic:first-child { background: rgba(255, 90, 103, .14); color: var(--ifr); }
     .empty p { max-width: 34ch; line-height: 1.45; }
     .empty .chips { justify-content: center; margin-top: 6px; }
+    .lastap { display: flex; align-items: center; gap: 10px; margin: 10px 0 0; padding: 10px 14px; border: 1px solid var(--line); border-radius: var(--r); background: var(--card); } .lastap:active { transform: scale(.98); }
+    .lastap .icao { color: var(--acc); } .lastap-n { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--fg2); } .lastap .ic { color: var(--fg3); width: 16px; height: 16px; }
     #view.pg { animation: pg-in .28s cubic-bezier(.2, .8, .3, 1); } @keyframes pg-in { from { opacity: 0; transform: translateY(6px); } }
     .fav, .gamet, .worse button, button.ios-r, .nav a, .hist-row, .sigs .sig-top { -webkit-tap-highlight-color: transparent; }
     .fav, .gamet, .worse button, .nav a { transition: transform .12s ease-out, border-color .15s, background-color .15s; }
