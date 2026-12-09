@@ -1416,8 +1416,13 @@ function showWhy(id, m) {
 document.addEventListener('click', (e) => { if (whyEl && (e.target === whyEl || !whyEl.contains(e.target)) && !e.target.closest('[data-action="catwhy"]')) closeWhy(); }, true);
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeWhy(); else if (e.key === 'Enter' && e.target.matches?.('[data-action="catwhy"]')) showWhy(e.target.dataset.id, e.target.dataset.m); });
 
+let lastHash = null;
 function route() {
   closeWhy();
+  if (location.hash !== lastHash) { // a new page: short fade/slide in (not for an in-place refresh)
+    lastHash = location.hash;
+    view.classList.remove('pg'); void view.offsetWidth; view.classList.add('pg');
+  }
   const [, r = '', arg] = location.hash.split('/');
   window.scrollTo(0, 0);
   if (r === 'ap' && arg) return renderDetail(arg.toUpperCase());
