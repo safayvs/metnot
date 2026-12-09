@@ -113,7 +113,7 @@ export async function airportsFromAwc(ids) {
 // Active international SIGMETs from AWC: those of the Turkish FIRs (Ankara, İstanbul) plus any other whose area
 // touches the map view (a storm over Greece or the Black Sea is on the map too).
 const TR_FIR = new Set(['LTAA', 'LTBB']);
-const VIEW = { la0: 33, la1: 44, lo0: 23, lo1: 47 };
+const VIEW = { la0: 31, la1: 46, lo0: 21, lo1: 50 }; // the pannable map: Turkey frame plus mapkit PAD
 export function touchesView(coords) {
   if (!coords?.length) return false;
   const la = coords.map((c) => c.lat);

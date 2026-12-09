@@ -53,6 +53,7 @@ export const EN = {
   'Saatlik tahmin kategorisi': 'Hourly forecast category', 'geçici': 'temporary', 'En kötü': 'Worst',
   'Saatlik tahmin (UTC). Alttaki çizgi: o saatte geçici (TEMPO/PROB) daha kötü kategori.': 'Hourly forecast (UTC). Bottom bar: a worse temporary (TEMPO/PROB) category in that hour.',
   'Son baktığınız': 'Last viewed',
+  'Komşu ülke': 'Neighbouring country', 'KKTC': 'TRNC', 'Yunanistan': 'Greece', 'Bulgaristan': 'Bulgaria', 'Gürcistan': 'Georgia', 'Ermenistan': 'Armenia', 'Azerbaycan': 'Azerbaijan', 'İran': 'Iran', 'Irak': 'Iraq', 'Suriye': 'Syria', 'Lübnan': 'Lebanon', 'İsrail': 'Israel', 'Ürdün': 'Jordan', 'Kıbrıs': 'Cyprus', 'Rusya': 'Russia', 'Ukrayna': 'Ukraine', 'Romanya': 'Romania',
   'Haritada göster': 'Show on map', 'Rahatsız etmeyin': 'Do not disturb', 'Sessiz saatler': 'Quiet hours', 'Başlangıç': 'From', 'Bitiş': 'Until',
   'Bu saatler arasında bildirim gönderilmez.': 'No notifications are sent between these times.',
   'Test bildirimi gönder': 'Send test notification', 'Test bildirimi gönderildi': 'Test notification sent',

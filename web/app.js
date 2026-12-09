@@ -9,6 +9,7 @@ import { routeMapSvg } from './routemap.js';
 import { t as tt, getLang, setLang, translateStatic } from './i18n.js';
 import { startEnDom, trEn } from './i18n-en.js';
 import { ILLER } from './tr-iller.js';
+import { KOMSU } from './tr-komsu.js';
 import { raw, esc, val, html, pad, hhmmZ } from './tpl.js';
 import { chartsBlock } from './charts.js';
 import { MAP, mx, my, mpath, createZoom } from './mapkit.js';
@@ -977,6 +978,7 @@ async function renderMap() {
       <div class="map-wrap">
       <svg id="map" data-kind="all" data-layer="${mapLayer}" data-il="${settings.mapIl !== false ? 1 : 0}" data-glyph="${settings.mapGlyph ? 1 : 0}" data-zoom="far" tabindex="-1" viewBox="0 0 ${MAP.w} ${MAP.h}" role="group" aria-label="Türkiye meydanları, seçili katmana göre renkli">
         <g class="grat">${raw(grid)}</g>
+        <g class="komsu" aria-hidden="true">${raw(KOMSU.map(([n, d]) => `<path class="kc" data-action="mapkc" data-n="${esc(n === 'Kıbrıs Cumhuriyeti' ? 'Kıbrıs' : n === 'Kuzey Kıbrıs Türk Cumhuriyeti' ? 'KKTC' : n)}" d="${d}"/>`).join(''))}</g>
         <g class="iller">${raw(ILLER.map(([n, d], i) => `<path class="il" data-action="mapil-sel" data-i="${i}" d="${d}"><title>${esc(n)}</title></path>`).join(''))}</g>
         <g id="sigpoly"></g>
         <g id="dots">${list.map((s) => html`<g class="st ${useOf(s)} NA" data-action="mapsel" data-id="${s.id}" tabindex="0" role="button" aria-label="${s.id} ${s.name}" transform="translate(${mx(s.lon)} ${my(s.lat)})"><g class="dz">
@@ -1077,7 +1079,7 @@ function mapSelect(id) {
   const info = mapInfo[id];
   const d = info?.d;
   document.querySelectorAll('.st.sel').forEach((g) => g.classList.remove('sel'));
-  document.querySelectorAll('.il.sel').forEach((p) => p.classList.remove('sel'));
+  document.querySelectorAll('.il.sel, .kc.sel').forEach((p) => p.classList.remove('sel'));
   const g = $(`.st[data-id="${id}"]`);
   g?.classList.add('sel');
   if (g) g.parentNode.append(g); // bring to front
@@ -1097,9 +1099,16 @@ function mapSelect(id) {
 }
 
 // Tap on a province: list its stations.
+// A neighbouring country (context only): highlight it and name it in the card below the map.
+function mapCountry(el) {
+  document.querySelectorAll('#map .sel').forEach((p) => p.classList.remove('sel'));
+  el.classList.add('sel');
+  $('#mlabel').textContent = '';
+  $('#mapsel').innerHTML = val(html`<div class="msel"><span class="icao">${el.dataset.n}</span><div class="fav-name muted">${tt('Komşu ülke')}</div></div>`);
+}
 function mapProvince(i) {
   const ids = Object.keys(ilOf).filter((k) => ilOf[k] === i);
-  document.querySelectorAll('.il.sel').forEach((p) => p.classList.remove('sel'));
+  document.querySelectorAll('.il.sel, .kc.sel').forEach((p) => p.classList.remove('sel'));
   document.querySelectorAll('.st.sel').forEach((p) => p.classList.remove('sel'));
   $(`.il[data-i="${i}"]`)?.classList.add('sel');
   $('#mlabel').textContent = '';
@@ -1460,7 +1469,7 @@ document.addEventListener('click', async (e) => {
   if (!el) return;
   const { action, id } = el.dataset;
   if (el.closest('summary')) e.preventDefault(); // a button inside a card header must not fold the card
-  if (mapCtl.dragged && (action === 'mapsel' || action === 'mapil-sel')) return;
+  if (mapCtl.dragged && (action === 'mapsel' || action === 'mapil-sel' || action === 'mapkc')) return;
   if (action === 'fav' || action === 'fav-add') {
     e.preventDefault();
     toggleFav(id);
@@ -1528,6 +1537,8 @@ document.addEventListener('click', async (e) => {
     }, () => { el.disabled = false; toast('Konum alınamadı; izin verilmemiş olabilir', null, 'warn'); }, { timeout: 10000, maximumAge: 300000 });
   } else if (action === 'mapil-sel') {
     mapProvince(+el.dataset.i);
+  } else if (action === 'mapkc') {
+    mapCountry(el);
   } else if (action === 'push-test') {
     try {
       const sub = await (await navigator.serviceWorker.ready).pushManager.getSubscription();
