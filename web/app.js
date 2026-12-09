@@ -1,7 +1,7 @@
 import {
   obsDate, latest, sortByTime, decodeMetar, decodeTaf, categoryOf, ceiling, humidity,
   windComponents, runwayEnds, sunTimes, wxText, windText, visText, COVER_TR, cloudTypeText, TREND_TR,
-  explainTokens, summaryTR, hazards, lowestBase, octas, tafAt, compareTaf, inPoly, units, spdText, altText, pressText,
+  explainTokens, summaryTR, hazards, lowestBase, octas, tafAt, tafDate, compareTaf, inPoly, units, spdText, altText, pressText,
   CLS, LAYER_FN, breaches as breachesOf, nearest, dirTR, alertState, alertMsgs, NOTIF_DEFAULT, inQuiet, explainGamet, categoryWhy, inReportWindow,
   tafClassAt, explainSigmet, routePlan, routeVerdict, durText, alongRoute, routeCrosses, tafWorst, altCheck, utcTime, routeKey, parseRouteKey,
 } from './wx.js';
@@ -679,6 +679,25 @@ function compareBlock(tafD, d, now) {
     </section>`;
 }
 
+// One cell per hour from now to the end of the TAF: colour = prevailing category, bottom bar = a worse TEMPO/PROB in that hour.
+function tafStrip(t, now = new Date()) {
+  const end = tafDate(t.to, now);
+  const start = new Date(Math.floor(now / 3600e3) * 3600e3);
+  const cells = [];
+  for (let w = start; w < end && cells.length < 36; w = new Date(w.getTime() + 3600e3)) {
+    const mid = new Date(w.getTime() + 1800e3);
+    const worst = tafClassAt(t, mid, categoryOf);
+    const prev = tafAt(t, mid)?.prevailing?.cat || worst;
+    cells.push({ h: w.getUTCHours(), prev: worst ? prev : null, worst, now: w.getTime() === start.getTime() });
+  }
+  if (cells.length < 2) return '';
+  const worstAll = cells.reduce((a, c) => (c.worst && (!a || CLS.indexOf(c.worst) > CLS.indexOf(a)) ? c.worst : a), null);
+  return html`<div class="tstrip" role="img" aria-label="${tt('Saatlik tahmin kategorisi')}">
+    <div class="ts-bar">${cells.map((c) => html`<i class="ts-c ${c.prev || 'NA'}${c.worst && c.worst !== c.prev ? ` tmp t-${c.worst}` : ''}${c.now ? ' now' : ''}" title="${pad(c.h)}Z · ${c.prev || '—'}${c.worst && c.worst !== c.prev ? ` (${tt('geçici')} ${c.worst})` : ''}"></i>`)}</div>
+    <div class="ts-hr">${cells.map((c, i) => html`<span>${i % 3 === 0 ? pad(c.h) : ''}</span>`)}</div>
+    <p class="muted small">${tt('Saatlik tahmin (UTC). Alttaki çizgi: o saatte geçici (TEMPO/PROB) daha kötü kategori.')}${worstAll ? ` ${tt('En kötü')}: ` : ''}${worstAll ? catBadge(worstAll) : ''}</p></div>`;
+}
+
 function tafBlock(taf, t) {
   const kindTR = { BASE: 'Ana', FM: 'FROM', BECMG: 'BECMG', TEMPO: 'TEMPO' };
   return html`
@@ -686,6 +705,7 @@ function tafBlock(taf, t) {
       <div class="card-head"><h2>TAF</h2>${t?.amd ? html`<span class="tag">${t.amd === 'AMD' ? 'Değiştirilmiş' : 'Düzeltilmiş'}</span>` : ''}
         ${t?.from ? html`<span class="muted small">Geçerlilik ${tafTime(t.from)} – ${tafTime(t.to)}</span>` : ''}
         <button class="icon-btn" data-action="copy" data-text="${taf}" aria-label="TAF'ı kopyala">${ic.copy}</button></div>
+      ${t && !t.nil && t.to ? tafStrip(t) : ''}
       <pre class="raw taf">${taf}</pre>
       ${t?.nil ? html`<p class="muted">TAF yayınlanmadı (NIL) — meydan kapalı olabilir.</p>`
         : t ? html`<ol class="timeline">${t.periods.map((p) => html`

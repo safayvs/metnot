@@ -365,6 +365,13 @@
     .timeline li { position: relative; }
     .timeline li::before { content: ''; position: absolute; left: -20px; top: 7px; width: 10px; height: 10px; border-radius: 50%; background: var(--acc); border: 2px solid var(--card); }
     .timeline li.temp::before { background: var(--warn); }
+    .tstrip { margin: 4px 0 12px; } .ts-bar { display: flex; gap: 2px; } .ts-hr { display: flex; gap: 2px; margin-top: 3px; font: 600 10px var(--mono); color: var(--fg3); } .ts-hr span { flex: 1 1 0; min-width: 0; overflow: visible; white-space: nowrap; }
+    .ts-c { flex: 1 1 0; min-width: 0; height: 26px; border-radius: 4px; background: var(--card2); position: relative; }
+    .ts-c.VFR { background: var(--vfr); } .ts-c.MVFR { background: var(--mvfr); } .ts-c.IFR { background: var(--ifr); } .ts-c.LIFR { background: var(--lifr); }
+    .ts-c.tmp::after { content: ''; position: absolute; left: 0; right: 0; bottom: 0; height: 7px; border-radius: 0 0 4px 4px; background: var(--vfr); box-shadow: 0 0 0 1px var(--card); }
+    .ts-c.t-MVFR::after { background: var(--mvfr); } .ts-c.t-IFR::after { background: var(--ifr); } .ts-c.t-LIFR::after { background: var(--lifr); }
+    .ts-c.now { outline: 2px solid var(--fg); outline-offset: 1px; }
+    .tstrip .small { margin: 8px 0 0; display: flex; align-items: center; flex-wrap: wrap; gap: 4px 6px; }
     .tl-time { display: flex; align-items: center; gap: 8px; font-size: 12.5px; color: var(--fg2); }
     .tl-body { display: flex; align-items: center; gap: 10px; margin-top: 4px; font-size: 14px; }
     .timeline li.temp .tl-body { color: var(--fg2); }
