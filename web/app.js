@@ -985,6 +985,7 @@ async function renderMap() {
     <section id="mapsel" class="card"><span class="muted">Bir meydana ya da il sınırına dokunun.</span></section>
     <div id="mapworse"></div>
     <div id="maplist"></div>`);
+  mapLoaded = false;
   locateStations(list);
   $('#map .iller').insertAdjacentHTML('afterend', `<g class="ilnames" aria-hidden="true">${[...document.querySelectorAll('#map .il')].map((p, i) => { const b = p.getBBox(); return `<text class="iln" x="${(b.x + b.width / 2).toFixed(1)}" y="${(b.y + b.height / 2).toFixed(1)}">${esc(ILLER[i][0])}</text>`; }).join('')}</g>`);
   mapCtl = createZoom($('#map'), $('#mzr'));
@@ -1006,6 +1007,7 @@ async function renderMap() {
     const p = sorted.find((r) => { const pt = obsDate(r, now); return t && pt && t - pt >= 40 * 60000; }); // ≈ one hour earlier
     mapInfo[s.id] = { d: decodeMetar(m), t, old: !t || (now - t) / 60000 > STALE_MIN, prevD: p && decodeMetar(p), prevT: p && obsDate(p, now) };
   }
+  mapLoaded = true;
   paintMap();
   $('#sigpoly').innerHTML = val(sigs.map((g, i) => [g, i + 1]).filter(([g]) => g.coords.length > 2).map(([g, no]) => {
     const c = [g.coords.reduce((a, p) => a + p[0], 0) / g.coords.length, g.coords.reduce((a, p) => a + p[1], 0) / g.coords.length];
@@ -1031,9 +1033,12 @@ function focusStation(id) {
   $('#map').scrollIntoView({ block: 'nearest', behavior: 'smooth' });
 }
 // Below the map: what got worse in the last hour and what is IFR/LIFR now; for a later time, what the TAFs expect to be IFR/LIFR.
+let mapLoaded = false;
+const skMapList = () => html`<section class="card sk-card" aria-hidden="true">${skl(40, 14)}${[0, 1, 2].map(() => html`<div class="sk-row"><div>${skl(30, 13)}${skl(60, 10)}</div>${skl(14, 22)}</div>`)}</section>`;
 function paintWorse() {
   const box = $('#mapworse');
   if (!box) return;
+  if (!mapLoaded) { box.innerHTML = val(skMapList()); return; } // until the observations arrive: placeholder rows
   const RK = { VFR: 0, MVFR: 1, IFR: 2, LIFR: 3 };
   const rows = [];
   for (const s of Object.values(catalog)) {
