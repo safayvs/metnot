@@ -6,13 +6,16 @@ export const mpath = (pts) => `M${pts.map(([lo, la]) => `${mx(lo)} ${my(la)}`).j
 
 // Wheel (with ctrl), pinch, drag and buttons by changing the SVG viewBox. Sets --inv (1/zoom) so markers keep their on-screen size.
 export function createZoom(svg, resetBtn) {
-  let view = { x: 0, y: 0, w: MAP.w, h: MAP.h };
+  // The view follows the on-screen box: a phone gets a squarer map (see CSS), so the viewBox aspect is taken from it.
+  const aspect = () => { const r = svg.getBoundingClientRect(); return r.width ? r.height / r.width : MAP.h / MAP.w; };
+  let view = { x: 0, y: 0, w: MAP.w, h: MAP.w * aspect() };
+  let gesturing = false, lastTap = null; // iOS gesture events; double-tap
   let dragged = false; // a pan just ended: the click that follows it must be ignored
   const ptr = new Map();
   let drag = null, lastDist = 0;
   const clamp = () => {
     view.x = Math.min(Math.max(view.x, 0), MAP.w - view.w);
-    view.y = Math.min(Math.max(view.y, 0), MAP.h - view.h);
+    view.y = view.h >= MAP.h ? (MAP.h - view.h) / 2 : Math.min(Math.max(view.y, 0), MAP.h - view.h); // taller than the map: centred
   };
   const apply = () => {
     const z = MAP.w / view.w;
@@ -29,7 +32,7 @@ export function createZoom(svg, resetBtn) {
   const zoomAt = (f, ux, uy) => {
     const w = Math.min(MAP.w, Math.max(MAP.w / 10, view.w / f));
     const k = w / view.w;
-    view = { x: ux - (ux - view.x) * k, y: uy - (uy - view.y) * k, w, h: (w * MAP.h) / MAP.w };
+    view = { x: ux - (ux - view.x) * k, y: uy - (uy - view.y) * k, w, h: w * aspect() };
     clamp();
     apply();
   };
@@ -49,7 +52,7 @@ export function createZoom(svg, resetBtn) {
     if (ptr.size === 2) {
       const [a, b] = [...ptr.values()];
       const dist = Math.hypot(a[0] - b[0], a[1] - b[1]);
-      if (lastDist) zoomAt(dist / lastDist, ...toUser((a[0] + b[0]) / 2, (a[1] + b[1]) / 2));
+      if (lastDist && !gesturing) zoomAt(dist / lastDist, ...toUser((a[0] + b[0]) / 2, (a[1] + b[1]) / 2));
       lastDist = dist;
       dragged = true;
     } else if (drag && MAP.w / view.w > 1.01) {
@@ -64,6 +67,11 @@ export function createZoom(svg, resetBtn) {
   });
   const end = (e) => {
     ptr.delete(e.pointerId);
+    if (e.type === 'pointerup' && e.pointerType === 'touch' && !drag?.moved && !dragged && ptr.size === 0) { // double-tap zooms in at the finger
+      const now = Date.now();
+      if (lastTap && now - lastTap.t < 300 && Math.hypot(e.clientX - lastTap.x, e.clientY - lastTap.y) < 30) { zoomAt(2, ...toUser(e.clientX, e.clientY)); lastTap = null; dragged = true; }
+      else lastTap = { t: now, x: e.clientX, y: e.clientY };
+    }
     lastDist = 0;
     if (drag?.moved || dragged) { dragged = true; setTimeout(() => { dragged = false; }, 60); }
     drag = null;
@@ -76,14 +84,27 @@ export function createZoom(svg, resetBtn) {
     e.preventDefault();
     act();
   });
+  // Safari (iOS) turns a two-finger pinch into gesture events and may not deliver it as pointer moves
+  let gs = 1;
+  svg.addEventListener('gesturestart', (e) => { e.preventDefault(); gesturing = true; gs = 1; });
+  svg.addEventListener('gesturechange', (e) => {
+    e.preventDefault();
+    const f = e.scale / gs; gs = e.scale;
+    zoomAt(f, ...(e.clientX ? toUser(e.clientX, e.clientY) : [view.x + view.w / 2, view.y + view.h / 2]));
+    dragged = true;
+  });
+  svg.addEventListener('gestureend', (e) => { e.preventDefault(); gesturing = false; setTimeout(() => { dragged = false; }, 60); });
+  const refit = () => { if (!svg.isConnected) { removeEventListener('resize', refit); return; } view.h = view.w * aspect(); clamp(); apply(); };
+  addEventListener('resize', refit);
   svg.addEventListener('pointerup', end);
   svg.addEventListener('pointercancel', end);
   const pan = (dx, dy) => { view.x += dx; view.y += dy; clamp(); apply(); };
+  clamp();
   apply();
   const ctl = {
     zoom: (f) => zoomAt(f, view.x + view.w / 2, view.y + view.h / 2),
-    reset: () => { view = { x: 0, y: 0, w: MAP.w, h: MAP.h }; apply(); },
-    focus: (x, y, f = 3) => { const w = MAP.w / f; view = { x: x - w / 2, y: y - (w * MAP.h) / MAP.w / 2, w, h: (w * MAP.h) / MAP.w }; clamp(); apply(); },
+    reset: () => { view = { x: 0, y: 0, w: MAP.w, h: MAP.w * aspect() }; clamp(); apply(); },
+    focus: (x, y, f = 3) => { const w = MAP.w / f, h = w * aspect(); view = { x: x - w / 2, y: y - h / 2, w, h }; clamp(); apply(); },
     get dragged() { return dragged; },
   };
   return ctl;

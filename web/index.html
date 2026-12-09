@@ -474,6 +474,7 @@
     #map .warrow { display: none; fill: var(--fg); stroke: var(--bg); stroke-width: 1; } #map[data-layer="wind"] .warrow:not(.nodir) { display: block; }
     #map .trend { font: 700 11px var(--sans); pointer-events: none; paint-order: stroke; stroke: var(--bg); stroke-width: 3px; } #map .trend.down { fill: var(--ifr); } #map .trend.up { fill: var(--vfr); }
     .map-tools .switch { margin: 0; } .map-tools { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; margin: 0 2px 8px; }
+    @media (max-width: 600px) { #map { height: min(calc((100vw - 32px) * .78), 60vh); } } /* phones: a squarer map is easier to zoom and pan */
     .map-wrap { position: relative; touch-action: pan-y; } .map-wrap #map { user-select: none; -webkit-user-select: none; }
     .mzoom { position: absolute; right: 8px; top: 8px; display: flex; flex-direction: column; gap: 6px; }
     .mzoom button { width: 36px; height: 36px; border-radius: 10px; border: 1px solid var(--line2); background: var(--card); color: var(--fg); font: 600 18px var(--sans); cursor: pointer; } .mzoom button:hover { border-color: var(--acc); }

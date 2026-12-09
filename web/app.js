@@ -1001,21 +1001,27 @@ async function renderMap() {
   $('#map').classList.add('ld'); // stations pulse until the observations arrive
   const ids = list.map((s) => s.id);
   const chunks = Array.from({ length: Math.ceil(ids.length / 20) }, (_, i) => ids.slice(i * 20, i * 20 + 20));
+  const absorb = (res) => {
+    const now = new Date();
+    mapWx = {};
+    res.forEach((r) => Object.assign(mapWx, r?.data.stations));
+    for (const s of list) {
+      const sorted = mapWx[s.id] ? sortByTime(mapWx[s.id].metar, now) : [];
+      const m = sorted[0];
+      if (!m) continue;
+      const t = obsDate(m, now);
+      const p = sorted.find((r) => { const pt = obsDate(r, now); return t && pt && t - pt >= 40 * 60000; }); // ≈ one hour earlier
+      mapInfo[s.id] = { d: decodeMetar(m), t, old: !t || (now - t) / 60000 > STALE_MIN, prevD: p && decodeMetar(p), prevT: p && obsDate(p, now) };
+    }
+    mapLoaded = true;
+    paintMap();
+  };
+  // A recent answer from the last visit paints at once; the fresh one replaces it.
+  const keep = chunks.map((c) => store.get(`metnot.cache:/api/wx?ids=${c.join(',')}&hours=3`, null));
+  if (keep.every((d) => d?.stations && Date.now() - new Date(d.fetchedAt) < 30 * 60000)) { absorb(keep.map((data) => ({ data }))); $('#map').classList.remove('ld'); }
   const [res, sigs] = await Promise.all([Promise.all(chunks.map((c) => api(`/api/wx?ids=${c.join(',')}&hours=3`).catch(() => null))), loadSigmets()]);
   if (location.hash !== '#/map') return;
-  const now = new Date();
-  mapWx = {};
-  res.forEach((r) => Object.assign(mapWx, r?.data.stations));
-  for (const s of list) {
-    const sorted = mapWx[s.id] ? sortByTime(mapWx[s.id].metar, now) : [];
-    const m = sorted[0];
-    if (!m) continue;
-    const t = obsDate(m, now);
-    const p = sorted.find((r) => { const pt = obsDate(r, now); return t && pt && t - pt >= 40 * 60000; }); // ≈ one hour earlier
-    mapInfo[s.id] = { d: decodeMetar(m), t, old: !t || (now - t) / 60000 > STALE_MIN, prevD: p && decodeMetar(p), prevT: p && obsDate(p, now) };
-  }
-  mapLoaded = true;
-  paintMap();
+  absorb(res);
   $('#sigpoly').innerHTML = val(sigs.map((g, i) => [g, i + 1]).filter(([g]) => g.coords.length > 2).map(([g, no]) => {
     const c = [g.coords.reduce((a, p) => a + p[0], 0) / g.coords.length, g.coords.reduce((a, p) => a + p[1], 0) / g.coords.length];
     return html`<g class="sig" data-sid="${g.id}" data-h="${g.hazard}"><path class="sigarea" data-action="sigsel" data-sid="${g.id}" d="${raw(mpath(g.coords.map(([la, lo]) => [lo, la])))}"><title>${HAZ_TR[g.hazard] || g.hazard}</title></path>
