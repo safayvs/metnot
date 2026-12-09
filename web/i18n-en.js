@@ -101,6 +101,13 @@ const WORDS = [
 // ---- sentence rules (regex, replacement) applied before WORDS ----
 const FL = '(FL\\d{3})';
 const SENT = [
+  // whole-sentence templates from summaryTR / hazards (before the word rules can split them)
+  [/CAVOK: görüş 10 km ve üzerinde; 5\.000 ft altında bulut, CB\/TCU ve önemli bir hava olayı yok\./g, 'CAVOK: visibility 10 km or more; no cloud below 5.000 ft, no CB/TCU and no significant weather.'],
+  [/Sis veya pus oluşabilir \(sıcaklık ile çiy noktası çok yakın\)/g, 'Fog or mist may form (temperature and dew point are very close)'],
+  [/Son bir saat içinde (.+?) görüldü; şu anda devam etmiyor\./g, 'In the last hour: $1 observed; not ongoing now.'],
+  [/Rüzgâr değişken yönlerden (\d+) knot \(saatte yaklaşık (\d+) km\) hızla esiyor/g, 'Wind variable at $1 knots (about $2 km/h)'],
+  [/Gökyüzü görünmüyor; dikey görüş (\d+) ft\./g, 'Sky obscured; vertical visibility $1 ft.'],
+  [/Bu değer tavan sayılır\./g, 'This counts as the ceiling.'],
   // numbers & dates first
   [/\b(\d{1,2}) (Oca|Şub|Mar|Nis|May|Haz|Tem|Ağu|Eyl|Eki|Kas|Ara)\b/g, (_, d, m) => `${d} ${{ Oca: 'Jan', Şub: 'Feb', Mar: 'Mar', Nis: 'Apr', May: 'May', Haz: 'Jun', Tem: 'Jul', Ağu: 'Aug', Eyl: 'Sep', Eki: 'Oct', Kas: 'Nov', Ara: 'Dec' }[m]}`],
   [/(\d+) sa (\d+) dk/g, '$1 h $2 min'], [/(\d+) dk/g, '$1 min'], [/\b(\d+) sa\b/g, '$1 h'], [/(\d+) km\/sa/g, '$1 km/h'],
