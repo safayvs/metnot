@@ -537,6 +537,16 @@
     a, button, label, summary, [role="button"], input, select { -webkit-tap-highlight-color: transparent; }
     button, .btn, .chip, .icon-btn, summary, label.switch, .seg button { touch-action: manipulation; -webkit-user-select: none; user-select: none; }
     .btn, .chip, .icon-btn, .seg button, .mzoom button, .fav-grip { transition: transform .12s ease, background-color .15s ease, border-color .15s ease, box-shadow .15s ease, filter .15s ease; }
+    /* typography: tabular figures everywhere (already on body), slashed zero in monospace so 0/O never get mixed in ICAO codes and reports; balanced short headings */
+    .mono, .icao, pre.raw, .tl-time { font-variant-numeric: tabular-nums slashed-zero; font-feature-settings: "tnum", "zero"; }
+    .card-head h2, .section-head h2, .ios-h, .empty p { text-wrap: balance; }
+    .hero-id h1 { letter-spacing: .02em; }
+    /* empty states: the icon sits in a soft round badge, errors in a red one */
+    .empty { padding: 30px 18px; gap: 10px; background: color-mix(in srgb, var(--card) 55%, transparent); }
+    .empty > .ic:first-child { box-sizing: content-box; width: 26px; height: 26px; padding: 15px; border-radius: 50%; background: color-mix(in srgb, var(--acc) 12%, transparent); color: var(--acc); margin-bottom: 2px; }
+    .empty.err > .ic:first-child { background: rgba(255, 90, 103, .14); color: var(--ifr); }
+    .empty p { max-width: 34ch; line-height: 1.45; }
+    .empty .chips { justify-content: center; margin-top: 6px; }
     #view.pg { animation: pg-in .28s cubic-bezier(.2, .8, .3, 1); } @keyframes pg-in { from { opacity: 0; transform: translateY(6px); } }
     .fav, .gamet, .worse button, button.ios-r, .nav a, .hist-row, .sigs .sig-top { -webkit-tap-highlight-color: transparent; }
     .fav, .gamet, .worse button, .nav a { transition: transform .12s ease-out, border-color .15s, background-color .15s; }

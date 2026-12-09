@@ -277,9 +277,9 @@ async function renderPano() {
     <div class="section-head"><h2>${tt('Favoriler')}</h2><span class="count">${favs.length}</span>
       <button class="btn ghost sm" data-action="refresh">${ic.refresh}${tt('Yenile')}</button></div>
     <div id="favs" class="fav-grid">${grouped(favs, skFav)}</div>
-    <div id="sigs"></div>
     ${!favs.length ? html`<div class="empty">${ic.star}<p>Henüz favori yok. Arayıp ★ ile ekleyin ya da hızlı başlayın:</p>
-      <div class="chips">${['LTAD', 'LTAC', 'LTFM', 'LTBI', 'LTAE'].map((i) => html`<button class="chip" data-action="fav-add" data-id="${i}">${i}</button>`)}</div></div>` : ''}`);
+      <div class="chips">${['LTAD', 'LTAC', 'LTFM', 'LTBI', 'LTAE'].map((i) => html`<button class="chip" data-action="fav-add" data-id="${i}">${i}</button>`)}</div></div>` : ''}
+    <div id="sigs"></div>`);
   mountSearch(view);
   loadSigmets().then((l) => { if (l.length && $('#sigs')) $('#sigs').innerHTML = val(sigmetCard(l, 'Türkiye SIGMET')); });
   if (!favs.length) return setStatus('');
