@@ -71,9 +71,20 @@ export default {
         safe(fromAwc, ids.filter((i) => !i.startsWith('LT')), hours),
       ]);
       const stations = { ...tr, ...other };
+      let fell = false;
+      // RASAT hiccups (timeouts, empty pages): serve each station's last good answer, marked stale, instead of an error.
+      await Promise.all(Object.entries(stations).map(async ([id, s]) => {
+        const k = new Request(`${url.origin}/last/${id}/${hours}`);
+        if (!s.error && (s.metar.length || s.taf.length)) {
+          ctx.waitUntil(caches.default.put(k, json({ metar: s.metar, taf: s.taf, source: s.source, at: Date.now() }, 200, { 'Cache-Control': 'public, max-age=86400' })).catch(() => {}));
+        } else if (id.startsWith('LT')) {
+          const last = await caches.default.match(k).then((r) => r?.json()).catch(() => null);
+          if (last) { stations[id] = { metar: last.metar, taf: last.taf, source: last.source, stale: true, staleAt: new Date(last.at).toISOString() }; if (s.error) fell = true; } // an empty answer without an error (a night-silent military field) is normal and stays cacheable
+        }
+      }));
       // An answer with no report at all is more likely a hiccup upstream than the truth: do not cache it.
       const any = Object.values(stations).some((s) => s.metar.length || s.taf.length);
-      return { body: { fetchedAt: new Date().toISOString(), stations }, ok: any && !Object.values(stations).some((s) => s.error) };
+      return { body: { fetchedAt: new Date().toISOString(), stations }, ok: any && !fell && !Object.values(stations).some((s) => s.error) };
     });
   },
   // Cron runs every minute; outside the report windows only every 5th minute does the work.
