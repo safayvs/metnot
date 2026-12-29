@@ -2,9 +2,15 @@ name = "metnot"
 main = "worker/index.js"
 compatibility_date = "2026-11-01"
 
+routes = [
+  { pattern = "flyingcoder.io/metnot", zone_name = "flyingcoder.io" },
+  { pattern = "flyingcoder.io/metnot/*", zone_name = "flyingcoder.io" }
+]
+
 # Static PWA files are served first; anything else (/api/*) falls through to the worker.
 [assets]
 directory = "./web"
+binding = "ASSETS"
 
 # Push subscriptions + VAPID key. No id: wrangler creates the namespace on first deploy.
 [[kv_namespaces]]

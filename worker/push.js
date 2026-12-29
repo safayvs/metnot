@@ -1,7 +1,7 @@
 // Web Push for new METAR/SPECI. Pushes carry no payload (so no message encryption is needed): the
 // service worker asks /api/push/pending for the text. Subscriptions and the VAPID key live in KV.
-import { decodeMetar, categoryOf, latest, alertState, alertMsgs, NOTIF_DEFAULT, inQuiet } from '../web/wx.js';
-import { fromRasat, fromAwc } from './sources.js';
+import { decodeMetar, categoryOf, latest, obsDate, alertState, alertMsgs, NOTIF_DEFAULT, inQuiet } from '../web/wx.js';
+import { fetchStations } from './sources.js';
 
 const b64u = (buf) => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 const TTL = 60 * 24 * 3600; // a subscription the app has not renewed for 60 days is dropped
@@ -49,18 +49,25 @@ export function diffSub(sub, data, now = new Date()) {
   for (const id of sub.ids) {
     const m = data[id]?.metar?.length ? latest(data[id].metar, now) : null;
     if (!m) { if (sub.last?.[id]) last[id] = sub.last[id]; continue; }
-    last[id] = m;
     const old = sub.last?.[id];
-    if (old === undefined || old === m) continue;
+    if (old === undefined) { last[id] = m; continue; }
+    if (old === m) { last[id] = old; continue; }
+    const tNew = obsDate(m, now)?.getTime() || 0;
+    const tOld = obsDate(old, now)?.getTime() || 0;
+    const isCor = /\bCOR\b/.test(m) && !/\bCOR\b/.test(old);
+    if (tNew && tOld && (tNew < tOld || (tNew === tOld && !isCor))) { last[id] = old; continue; }
+    last[id] = m;
     const d = decodeMetar(m);
     const was = alertState(decodeMetar(old), th);
     const msgs = alertMsgs(was, d, th, types);
     if (!types.newObs && !msgs.length) continue;
     const cat = categoryOf(d);
+    const dot = cat === 'IFR' || cat === 'LIFR' ? '🔴 ' : cat === 'VFR' || cat === 'MVFR' ? '🟢 ' : '';
     const kind = /^SPECI/.test(m) ? 'SPECI' : 'METAR';
-    const title = types.newObs ? `${id} · yeni ${kind}${cat ? ` · ${was.cat && was.cat !== cat ? `${was.cat} → ${cat}` : cat}` : ''}` : `${id} · uyarı`;
-    items.push({ id, title, body: msgs.length ? `${msgs.join(' · ')}
-${m}` : m });
+    const title = types.newObs
+      ? `${dot}${id} · ${cat || kind}${was.cat && was.cat !== cat ? ` (${was.cat} → ${cat})` : ''}`
+      : `${dot}${id} · uyarı${cat ? ` · ${cat}` : ''}`;
+    items.push({ id, cat, title, body: msgs.length ? `${msgs.join(' · ')}\n${m}` : m });
   }
   return { last, items };
 }
@@ -68,11 +75,7 @@ ${m}` : m });
 async function fetchAll(ids) {
   const data = {};
   for (let i = 0; i < ids.length; i += 20) {
-    const part = ids.slice(i, i + 20);
-    const tr = part.filter((x) => x.startsWith('LT'));
-    const other = part.filter((x) => !x.startsWith('LT'));
-    const [a, b] = await Promise.all([tr.length ? fromRasat(tr).catch(() => ({})) : {}, other.length ? fromAwc(other).catch(() => ({})) : {}]);
-    Object.assign(data, a, b);
+    Object.assign(data, await fetchStations(ids.slice(i, i + 20)));
   }
   return data;
 }
@@ -110,7 +113,7 @@ export async function runPush(env) {
   const subs = (await Promise.all(names.map(async (n) => [n, await env.SUBS.get(n, 'json')]))).filter(([, s]) => s);
   const ids = [...new Set(subs.flatMap(([, s]) => s.ids))];
   const now = new Date();
-  await env.SUBS.put('run', JSON.stringify({ t: now.toISOString(), subs: subs.length, ids: ids.length })); // when the cron last ran
+  if (now.getUTCMinutes() === 0) await env.SUBS.put('run', JSON.stringify({ t: now.toISOString(), subs: subs.length, ids: ids.length })).catch(() => {}); // hourly heartbeat (saves KV daily write quota)
   if (!ids.length) return;
   const data = await fetchAll(ids);
   await prewarm(subs, data, now);

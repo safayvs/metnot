@@ -1,0 +1,26 @@
+name: Sync MGM RASAT
+
+on:
+  schedule:
+    # METARs publish around :20 and :50 UTC; run right after + periodic fallback
+    - cron: '4,24,34,54 * * * *'
+  workflow_dispatch:
+
+concurrency:
+  group: sync-rasat
+  cancel-in-progress: true
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Fetch MGM RASAT and push to metnot
+        env:
+          INGEST_TOKEN: ${{ secrets.INGEST_TOKEN }}
+          INGEST_URL: https://flyingcoder.io/metnot/api/ingest
+        run: node scripts/sync-rasat.mjs

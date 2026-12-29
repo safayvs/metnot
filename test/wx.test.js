@@ -221,14 +221,14 @@ test('province outlines: 81 provinces with drawable paths', () => {
 
 test('PWA manifest points at icons that exist', () => {
   const m = JSON.parse(readFileSync(new URL('../web/manifest.webmanifest', import.meta.url), 'utf8'));
-  for (const i of m.icons) assert.ok(existsSync(new URL(`../web${i.src}`, import.meta.url)), i.src);
+  for (const i of m.icons) assert.ok(existsSync(new URL(i.src.replace(/^\//, ''), new URL('../web/', import.meta.url))), i.src);
   assert.ok(m.icons.some((i) => i.purpose === 'maskable'));
   assert.ok(m.icons.every((i) => i.purpose !== 'any maskable')); // mixing the two purposes crops badly
 });
 
 test('service worker pre-caches every module the app imports', () => {
   const sw = readFileSync(new URL('../web/sw.js', import.meta.url), 'utf8');
-  for (const f of ['app.js', 'wx.js', 'tpl.js', 'charts.js', 'mapkit.js', 'tr-iller.js']) assert.ok(sw.includes(`'/${f}'`), f);
+  for (const f of ['app.js', 'wx.js', 'tpl.js', 'charts.js', 'mapkit.js', 'tr-iller.js']) assert.ok(sw.includes(`'${f}'`) || sw.includes(`'/${f}'`), f);
 });
 
 test('parseRasat: SPECI, COR, TAF and Next.js payload copies', () => {
@@ -279,7 +279,7 @@ test('push: only a new report notifies; first sighting just sets the baseline', 
   assert.deepEqual(diffSub({ ids: ['LTAD'], last: first.last }, { LTAD: { metar: [a] } }, now).items, []);
   const next = diffSub({ ids: ['LTAD'], last: first.last }, { LTAD: { metar: [a, b] } }, now);
   assert.equal(next.items.length, 1);
-  assert.match(next.items[0].title, /LTAD · yeni METAR · VFR → IFR/);
+  assert.match(next.items[0].title, /^🔴 LTAD · IFR \(VFR → IFR\)/);
 });
 
 test('push: with "every report" off, only real events notify', async () => {

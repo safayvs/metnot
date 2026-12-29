@@ -10,6 +10,7 @@ import { t as tt, getLang, setLang, translateStatic } from './i18n.js';
 import { startEnDom, trEn } from './i18n-en.js';
 import { ILLER } from './tr-iller.js';
 import { KOMSU } from './tr-komsu.js';
+import { WORLD } from './world.js';
 import { raw, esc, val, html, pad, hhmmZ } from './tpl.js';
 import { chartsBlock } from './charts.js';
 import { MAP, mx, my, mpath, createZoom } from './mapkit.js';
@@ -77,17 +78,21 @@ const ic = {
 };
 
 // ---------- data ----------
+const BASE = new URL('.', import.meta.url).pathname;
+const baseUrl = (p) => BASE + (p.startsWith('/') ? p.slice(1) : p);
 let catalog = {};
-const catalogReady = fetch('/stations.json')
+const catalogReady = fetch(baseUrl('stations.json'))
   .then((r) => r.json())
   .then((list) => { catalog = Object.fromEntries(list.map((s) => [s.id, s])); })
   .catch(() => {});
 
 // Network first; the last good answer per URL is kept for offline use and marked as such.
+let freshUntil = 0;
 async function api(path) {
   const key = `metnot.cache:${path}`;
+  const fetchPath = Date.now() < freshUntil ? `${path}${path.includes('?') ? '&' : '?'}fresh=1` : path;
   try {
-    const r = await fetch(path);
+    const r = await fetch(baseUrl(fetchPath));
     if (!r.ok) throw new Error(`HTTP ${r.status}`);
     const data = await r.json();
     try { store.set(key, data); } catch { /* quota: offline copy is a nice-to-have */ }
@@ -99,17 +104,63 @@ async function api(path) {
   }
 }
 
+const INTL_KEY = 'metnot.intl';
+const LAST_WX = 'metnot.lastWx';
+const worldMap = Object.fromEntries(WORLD.map((s) => [s.id, s]));
+let intlCache = store.get(INTL_KEY, {});
+let lastWx = store.get(LAST_WX, {});
+const stationMeta = (id) => catalog[id] || intlCache[id] || worldMap[id] || null;
+function rememberStations(stations) {
+  let changed = false;
+  for (const [id, s] of Object.entries(stations || {})) {
+    if (s && !s.error && (s.metar?.length || s.taf?.length)) {
+      lastWx[id] = { metar: s.metar || [], taf: s.taf || [], source: s.source, savedAt: Date.now() };
+      changed = true;
+    }
+  }
+  if (changed) try { store.set(LAST_WX, lastWx); } catch {}
+}
+function resolveStation(id, st) {
+  if (st && !st.error && (st.metar?.length || st.taf?.length)) return { st, fromMem: false };
+  if (lastWx[id]) return { st: { ...lastWx[id], stale: true }, fromMem: true };
+  return { st, fromMem: false };
+}
+
 async function airport(id) {
   await catalogReady;
   if (catalog[id]) return catalog[id];
-  try { return (await api(`/api/airport?ids=${id}`)).data[id] || null; } catch { return null; }
+  if (intlCache[id]?.lat != null) return intlCache[id];
+  try {
+    const a = (await api(`/api/airport?ids=${id}`)).data[id];
+    if (a) {
+      const merged = { ...worldMap[id], ...a, name: worldMap[id]?.name || a.name, site: worldMap[id]?.site || a.site || '', intl: true };
+      intlCache[id] = merged;
+      try { store.set(INTL_KEY, intlCache); } catch {}
+      return merged;
+    }
+  } catch {}
+  return worldMap[id] || null;
+}
+
+async function hydrateForeign(ids) {
+  const missing = ids.filter((id) => !id.startsWith('LT') && !stationMeta(id));
+  if (!missing.length) return false;
+  try {
+    const res = (await api(`/api/airport?ids=${missing.slice(0, 20).join(',')}`)).data || {};
+    let changed = false;
+    for (const [id, a] of Object.entries(res)) {
+      if (a) { intlCache[id] = { ...a, intl: true }; changed = true; }
+    }
+    if (changed) try { store.set(INTL_KEY, intlCache); } catch {}
+    return changed;
+  } catch { return false; }
 }
 
 // ---------- shared pieces ----------
 const catBadge = (c, big, old, m, id) => html`<span class="cat ${c || 'NA'} ${big ? 'big' : ''} ${old ? 'old' : ''}" title="${old ? 'Eski rasat — güncel olmayabilir' : m ? 'Neden bu kategori? Dokunun' : 'Uçuş kategorisi'}"${m && c ? raw(' role="button" tabindex="0"') : ''} ${m && c ? html`data-action="catwhy" data-id="${id}" data-m="${m}"` : ''}>${c || '—'}</span>`;
 // civ | mil | joint | closed — one word per aerodrome, used by the filters, the map and the badges.
-const useOf = (s) => (s.closed ? 'closed' : s.mil ? 'mil' : s.joint ? 'joint' : 'civ');
-const USES = [['all', 'Tümü'], ['civ', 'Sivil'], ['mil', 'Askeri'], ['joint', 'Ortak']];
+const useOf = (s) => (s.intl ? 'intl' : s.closed ? 'closed' : s.mil ? 'mil' : s.joint ? 'joint' : 'civ');
+const USES = [['all', 'Tümü'], ['civ', 'Sivil'], ['mil', 'Askeri'], ['joint', 'Ortak'], ['intl', 'Yabancı']];
 const foreignBadge = (id) => (id && !id.startsWith('LT') ? html`<span class="tag foreign" title="Türkiye dışı meydan">${tt('Yabancı')}</span>` : '');
 const milBadge = (s) => (s?.mil ? html`<span class="tag mil" title="Askeri meydan">${ic.shield}Askeri</span>`
   : s?.joint ? html`<span class="tag mil" title="Sivil havalimanı; aynı alanda askeri üs de var">${ic.shield}Ortak</span>`
@@ -168,14 +219,27 @@ function dismissToast(el) {
   el.classList.add('out');
   setTimeout(() => el.remove(), 180);
 }
-function toast(msg, undo, kind = 'ok') {
+const catToastKind = (cat) => (cat === 'IFR' || cat === 'LIFR' ? 'ifr' : cat === 'VFR' || cat === 'MVFR' ? 'vfr' : 'warn');
+
+function toast(msg, undo, kind = 'ok', href = null) {
   const box = $('#toasts');
   const el = document.createElement('div');
-  el.className = `toast ${kind}`;
+  el.className = `toast ${kind}${href ? ' link' : ''}`;
   el.style.setProperty('--dur', `${undo ? TOAST_MS + 1500 : TOAST_MS}ms`);
-  el.innerHTML = val(html`<span class="t-ic">${kind === 'warn' ? ic.warn : ic.check}</span><span class="t-msg">${msg}</span>
+  const icSvg = kind === 'warn' || kind === 'ifr' ? ic.warn : ic.check;
+  const content = typeof msg === 'object' && msg?.title
+    ? html`<span class="t-title">${msg.title}</span><span class="t-sub">${msg.body}</span>`
+    : msg;
+  el.innerHTML = val(html`<span class="t-ic">${icSvg}</span><span class="t-msg">${content}</span>
     ${undo ? html`<button class="t-act" data-action="undo">${tt('Geri al')}</button>` : ''}
     <button class="t-x" data-action="toast-x" aria-label="${tt('Kapat')}">${ic.x}</button><i class="t-bar"></i>`);
+  if (href) {
+    el.addEventListener('click', (e) => {
+      if (e.target.closest('button')) return;
+      location.hash = href;
+      dismissToast(el);
+    });
+  }
   el._undo = undo;
   el.querySelector('.t-bar').addEventListener('animationend', () => dismissToast(el));
   if (matchMedia('(prefers-reduced-motion: reduce)').matches) setTimeout(() => dismissToast(el), TOAST_MS);
@@ -211,31 +275,35 @@ function cloudsShort(d) {
 function searchStations(q) {
   const n = norm(q.trim());
   if (n.length < 2) return [];
-  const all = Object.values(catalog);
+  const extra = Object.values(intlCache).filter((s) => !worldMap[s.id] && !catalog[s.id]);
+  const all = [...Object.values(catalog), ...WORLD, ...extra];
   const score = (s) =>
-    s.id === n ? 0 : s.id.startsWith(n) ? 1 : s.iata === n ? 1 : norm(s.name).startsWith(n) ? 2 : norm(`${s.name} ${s.site}`).includes(n) ? 3 : 9;
-  const hits = all.map((s) => [score(s), s]).filter(([sc]) => sc < 9).sort((a, b) => a[0] - b[0] || a[1].id.localeCompare(b[1].id)).map(([, s]) => s);
-  if (/^[A-Z0-9]{4}$/.test(n) && !catalog[n]) hits.unshift({ id: n, name: 'Dünya geneli sorgula', site: '' });
-  return hits.slice(0, 8);
+    s.id === n ? 0 : s.id.startsWith(n) ? 1 : s.iata === n ? 1 : norm(s.name).startsWith(n) ? 2 : norm(`${s.name} ${s.site || ''}`).includes(n) ? 3 : 9;
+  const hits = all.map((s) => [score(s), s]).filter(([sc]) => sc < 9).sort((a, b) => a[0] - b[0] || Number(!!a[1].intl) - Number(!!b[1].intl) || a[1].id.localeCompare(b[1].id)).map(([, s]) => s);
+  if (/^[A-Z0-9]{4}$/.test(n) && !stationMeta(n)) hits.unshift({ id: n, name: 'Dünya geneli sorgula', site: '', intl: !n.startsWith('LT') });
+  return hits.slice(0, 10);
 }
 
 function mountSearch(root) {
   const input = root.querySelector('#q');
   const box = root.querySelector('#sug');
+  const clr = root.querySelector('.search-x');
   let items = [];
   let active = -1;
+  const syncClr = () => { if (clr) clr.hidden = !input.value; };
   const close = () => { box.hidden = true; input.setAttribute('aria-expanded', 'false'); active = -1; };
   const paint = () => {
     box.innerHTML = val(items.map((s, i) => html`<li role="option" id="sug-${i}" class="${i === active ? 'active' : ''}" aria-selected="${i === active}" data-id="${s.id}">
-      <span class="icao">${s.id}</span><span class="sug-name">${s.name}${s.mil ? html` <span class="tag mil">${ic.shield}</span>` : ''}</span>
+      <span class="icao">${s.id}</span><span class="sug-name">${s.name}${s.mil ? html` <span class="tag mil">${ic.shield}</span>` : ''}${s.intl ? html` ${foreignBadge(s.id)}` : ''}</span>
       <button type="button" class="sug-star ${isFav(s.id) ? 'on' : ''}" data-sug-fav="${s.id}" tabindex="-1" aria-label="${isFav(s.id) ? `${s.id} favorilerden çıkar` : `${s.id} favorilere ekle`}">${isFav(s.id) ? ic.starOn : ic.star}</button>
       <span class="sug-site">${s.site || ''}</span></li>`));
     box.hidden = !items.length;
     input.setAttribute('aria-expanded', String(!!items.length));
     input.setAttribute('aria-activedescendant', active >= 0 ? `sug-${active}` : '');
   };
-  const go = (id) => { close(); input.value = ''; location.hash = `#/ap/${id}`; };
-  input.addEventListener('input', async () => { await catalogReady; items = searchStations(input.value); active = items.length ? 0 : -1; paint(); });
+  const go = (id) => { close(); input.value = ''; syncClr(); location.hash = `#/ap/${id}`; };
+  if (clr) clr.addEventListener('mousedown', (e) => { e.preventDefault(); input.value = ''; items = []; close(); syncClr(); input.focus(); });
+  input.addEventListener('input', async () => { syncClr(); await catalogReady; items = searchStations(input.value); active = items.length ? 0 : -1; paint(); });
   input.addEventListener('keydown', (e) => {
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
       e.preventDefault();
@@ -265,8 +333,9 @@ function mountSearch(root) {
 const searchBox = (autofocus) => html`
   <div class="search">
     ${ic.search}
-    <input id="q" type="search" placeholder="${tt('Meydan ara: LTAD, ESB, Eskişehir')}" autocomplete="off" spellcheck="false"
+    <input id="q" type="search" placeholder="${tt('Meydan ara: LTAC, EGLL, LHR, Londra')}" autocomplete="off" spellcheck="false"
       role="combobox" aria-autocomplete="list" aria-controls="sug" aria-expanded="false" aria-label="${tt('Meydan ara')}" ${autofocus ? raw('autofocus') : ''}>
+    <button type="button" class="search-x" aria-label="${tt('Temizle')}" hidden>×</button>
     <ul id="sug" role="listbox" hidden></ul>
   </div>`;
 
@@ -281,14 +350,12 @@ async function renderPano() {
       <button class="btn ghost sm" data-action="refresh">${ic.refresh}${tt('Yenile')}</button></div>
     <div id="favs" class="fav-grid">${grouped(favs, skFav)}</div>
     ${!favs.length ? html`<div class="empty">${ic.star}<p>Henüz favori yok. Arayıp ★ ile ekleyin ya da hızlı başlayın:</p>
-      <div class="chips">${['LTAD', 'LTAC', 'LTFM', 'LTBI', 'LTAE'].map((i) => html`<button class="chip" data-action="fav-add" data-id="${i}">${i}</button>`)}</div></div>` : ''}
-    <div id="sigs"></div>`);
+      <div class="chips">${['LTAD', 'LTAC', 'LTFM', 'LTBI', 'LTAE'].map((i) => html`<button class="chip" data-action="fav-add" data-id="${i}">${i}</button>`)}</div></div>` : ''}`);
   mountSearch(view);
   catalogReady.then(() => { // the aerodrome looked at last, unless it is already a favourite card on this page
-    const last = store.get(LAST, null), s = catalog[last];
+    const last = store.get(LAST, null), s = stationMeta(last);
     if (s && !isFav(last) && $('#lastap')) $('#lastap').innerHTML = val(html`<a class="lastap" href="#/ap/${last}"><span class="muted small">${tt('Son baktığınız')}</span><b class="icao">${last}</b><span class="lastap-n">${s.name}</span>${ic.next}</a>`);
   });
-  loadSigmets().then((l) => { if (l.length && $('#sigs')) $('#sigs').innerHTML = val(sigmetCard(l, 'Türkiye SIGMET')); });
   if (!favs.length) return setStatus('');
   await catalogReady;
   const path = `/api/wx?ids=${favs.join(',')}`;
@@ -301,6 +368,8 @@ async function renderPano() {
   }
   try {
     const { data, offline } = await api(path);
+    rememberStations(data.stations);
+    await hydrateForeign(favs);
     if (!$('#favs')) return; // user left the page while this loaded
     const now = new Date();
     $('#favs').innerHTML = val(grouped(favs, (id) => favCard(id, data.stations[id], now)));
@@ -330,7 +399,7 @@ function paintFavs() {
     return html`<li class="frow">
       ${favBtn(id)}
       <a class="frow-main" href="#/ap/${id}"><span class="icao">${id}</span>
-        <span class="frow-name">${catalog[id]?.name || ''} ${milBadge(catalog[id])}</span>
+        <span class="frow-name">${stationMeta(id)?.name || ''} ${milBadge(stationMeta(id))}${foreignBadge(id)}</span>
         ${catBadge(d && categoryOf(d))}${ic.next}</a>
       <select class="grp-sel" data-grp="${id}" aria-label="${id} grubu">
         <option value="" ${grpOf(id) ? '' : raw('selected')}>Grupsuz</option>
@@ -396,30 +465,33 @@ async function renderGamet() {
   }
 }
 
-function favCard(id, st, now) {
-  const info = catalog[id];
+function favCard(id, rawSt, now) {
+  const info = stationMeta(id);
+  const { st, fromMem } = resolveStation(id, rawSt);
   const m = st && latest(st.metar, now);
   const d = m && decodeMetar(m);
   const t = m && obsDate(m, now);
   const min = t ? (now - t) / 60000 : null;
+  const noFreshDay = fromMem || (min != null && min >= 1440);
   const ceil = d && ceiling(d);
   const taf = st?.taf?.length ? sortByTime(st.taf, now)[0] : null;
   const fc = taf && tafAt(decodeTaf(taf), now)?.prevailing.d;
   const fcat = fc && categoryOf(fc);
   return html`
     <a class="fav c-${(d && categoryOf(d)) || 'NA'}" href="#/ap/${id}" data-id="${id}">
-      <div class="fav-top"><span class="icao">${id}</span>${milBadge(info)}${catBadge(d && categoryOf(d), false, min > STALE_MIN)}<button type="button" class="fav-grip" tabindex="0" aria-label="${id}: ${tt('basılı tutup sürükleyerek sırayı değiştir')}" title="${tt('Sıralamak için basılı tutup sürükle')}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 7h14M5 12h14M5 17h14"/></svg></button></div>
+      <div class="fav-top"><span class="icao">${id}</span>${milBadge(info)}${foreignBadge(id)}${catBadge(d && categoryOf(d), false, min > STALE_MIN || noFreshDay)}<button type="button" class="fav-grip" tabindex="0" aria-label="${id}: ${tt('basılı tutup sürükleyerek sırayı değiştir')}" title="${tt('Sıralamak için basılı tutup sürükle')}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 7h14M5 12h14M5 17h14"/></svg></button></div>
       <div class="fav-name">${info?.name || ''}</div>
-      ${st?.error ? html`<div class="fav-msg err">${ic.warn}Kaynak hatası</div>`
-        : !d ? html`<div class="fav-msg">Güncel METAR yok${info?.mil ? ' — meydan kapalı olabilir' : ''}</div>`
-        : html`<dl class="fav-stats">
+      ${rawSt?.error && !d ? html`<div class="fav-msg err">${ic.warn}Kaynak hatası</div>`
+        : !d ? html`<div class="fav-msg err">${ic.warn}${tt('Güncel veri yok')}${info?.mil ? ' — meydan kapalı olabilir' : ''}</div>`
+        : html`${noFreshDay ? html`<div class="fav-msg err">${ic.warn}${tt('Güncel veri yok')} · ${tt('hafızadaki son veri')}</div>` : ''}
+          <dl class="fav-stats">
             <div><dt>Rüzgâr</dt><dd>${windText(d.wind)}</dd></div>
             <div><dt>Görüş</dt><dd>${visText(d.vis)}</dd></div>
             <div><dt>Tavan</dt><dd>${ceil != null ? altText(ceil) : d.cavok ? 'CAVOK' : '—'}</dd></div>
           </dl>
           <div class="fav-sub">${[d.temp != null ? `${d.temp}°C` : '', d.qnh ? pressText(d.qnh) : ''].filter(Boolean).join(' · ')}</div>
           <div class="fav-note ${breaches(d).length ? 'br' : ''}" title="${esc(breaches(d).length ? breaches(d).map((b) => b.text).join(' · ') : d.wx.map(wxText).join(', '))}">${breaches(d).length ? html`${ic.warn}${breaches(d).map((b) => b.text).join(' · ')}` : d.wx.map(wxText).join(', ')}</div>`}
-      <div class="fav-foot">${t ? html`<span class="${min > STALE_MIN ? 'stale' : ''}">${hhmmZ(t)} · ${ageText(now - t)}</span>` : html`<span></span>`}
+      <div class="fav-foot">${t ? html`<span class="${min > STALE_MIN || noFreshDay ? 'stale' : ''}">${hhmmZ(t)} · ${ageText(now - t)}</span>` : html`<span></span>`}
         ${fcat ? html`<span class="fc" title="TAF tahmini: şu an için beklenen kategori">Tahmin ${catBadge(fcat)}</span>` : ''}</div>
     </a>`;
 }
@@ -431,7 +503,8 @@ async function renderDetail(id) {
   if (info) store.set(LAST, id);
   if (location.hash !== `#/ap/${id}`) return; // user navigated away meanwhile
   const now = new Date();
-  const st = wx?.data.stations[id];
+  if (wx?.data?.stations) rememberStations(wx.data.stations);
+  const { st, fromMem } = resolveStation(id, wx?.data?.stations?.[id]);
   const metars = st ? sortByTime(st.metar, now) : [];
   const m = metars[0];
   const d = m && decodeMetar(m);
@@ -459,19 +532,18 @@ async function renderDetail(id) {
         <div class="hero-name">${info?.name || 'Bilinmeyen meydan'}</div>
         <div class="hero-meta">
           ${t ? html`<span>Rasat <b>${hhmmZ(t)}</b> <span class="${min > STALE_MIN ? 'stale' : 'muted'}">${ageText(now - t)}</span></span>` : ''}
-          ${info ? html`<span class="muted">${ic.sun} ${sunNote(info, now)}</span>` : ''}
-          ${st?.source ? html`<span class="muted">Kaynak: <a class="srclink" target="_blank" rel="noopener" href="${st.source === 'MGM RASAT' ? `https://rasat.mgm.gov.tr/result?stations=${id}&obsType=1&obsType=2&hours=0` : `https://aviationweather.gov/data/metar/?ids=${id}&taf=1`}">${st.source} ${ic.ext}</a>${wx.offline ? ' (çevrimdışı kopya)' : ''}</span>` : ''}
+          ${st?.source ? html`<span class="muted">Kaynak: <a class="srclink" target="_blank" rel="noopener" href="${st.source === 'MGM RASAT' ? `https://rasat.mgm.gov.tr/result?stations=${id}&obsType=1&obsType=2&hours=0` : `https://aviationweather.gov/data/metar/?ids=${id}&taf=1`}">${st.source} ${ic.ext}</a>${wx?.offline ? ' (çevrimdışı kopya)' : ''}</span>` : ''}
         </div>
-        ${info?.rwy?.length ? html`<ul class="hero-rwy" aria-label="${tt('Pistler')}">${info.rwy.map((r) => html`<li><b>${r.id}</b><span>${rwyDim(r.dim)}</span><span class="muted">${[RWY_SURF[r.surf] || r.surf, info.elev != null ? `${info.elev.toLocaleString('tr-TR')} ft MSL` : ''].filter(Boolean).join(' · ')}</span></li>`)}</ul>` : ''}
+        ${info?.lat != null ? sunStrip(info, now) : ''}
+        ${info?.rwy?.length ? rwyStrip(info.rwy, info.elev) : ''}
       </div>
     </section>
 
-    ${!id.startsWith('LT') ? html`<div class="foreign-note">${ic.info}<span>${tt('Yabancı meydan — rapor NOAA AWC’den gelir; saatler UTC (Z).')}</span></div>` : ''}
     <div id="sigslot"></div>
-    ${!wx ? html`<div class="empty err">${ic.warn}<p>Veri alınamadı.</p></div>`
-      : st?.error ? html`<div class="empty err">${ic.warn}<p>Kaynak hatası: ${st.error}</p></div>`
+    ${!wx && !d ? html`<div class="empty err">${ic.warn}<p>Veri alınamadı.</p></div>`
+      : st?.error && !d ? html`<div class="empty err">${ic.warn}<p>Kaynak hatası: ${st.error}</p></div>`
       : !d ? html`<div class="empty">${ic.info}<p>Son 24 saatte METAR yok${info?.mil ? '. Askeri meydanlar yalnız çalışma saatlerinde rapor verir.' : '.'}</p></div>`
-      : html`${min > STALE_MIN ? staleBanner(now - t, info?.mil) : ''}${metarBlock(m, d, info, now)}`}
+      : html`${fromMem || (min != null && min >= 1440) ? html`<div class="stale-banner bad" role="alert">${ic.warn}<div><b>Güncel veri yok</b> — bu meydandan son 24 saatte yeni rasat alınamadı; hafızadaki son veri gösteriliyor.</div></div>` : min > STALE_MIN ? staleBanner(now - t, info?.mil) : ''}${metarBlock(m, d, info, now)}`}
     <div id="altslot"></div>
     ${taf ? tafBlock(taf, tafD) : ''}
     <div id="gametslot"></div>
@@ -490,7 +562,7 @@ async function renderDetail(id) {
     const hit = l.filter((g) => inPoly(info.lat, info.lon, g.coords));
     if (hit.length && location.hash === `#/ap/${id}` && $('#sigslot')) $('#sigslot').innerHTML = val(sigmetCard(hit, `${id} bölgesinde SIGMET`));
   });
-  setStatus(wx?.offline ? 'Çevrimdışı — son veri gösteriliyor' : '', wx?.offline ? 'warn' : '');
+  setStatus(fromMem || (min != null && min >= 1440) ? tt('Güncel veri yok — hafızadaki son veri gösteriliyor') : wx?.offline ? 'Çevrimdışı — son veri gösteriliyor' : '', (fromMem || (min != null && min >= 1440) || wx?.offline) ? 'warn' : '');
 }
 
 const staleBanner = (ms, mil) => html`<div class="stale-banner ${ms > 180 * 60000 ? 'bad' : ''}" role="alert">${ic.warn}<div><b>Bu rasat ${ageText(ms)} alındı</b> — güncel olmayabilir. ${mil ? 'Askeri meydanlar çalışma saati dışında rapor vermez. ' : ''}Hava değişmiş olabilir; kararınızı bu veriye dayandırmayın.</div></div>`;
@@ -751,25 +823,130 @@ function sunNote(s, now) {
   return tomorrow?.rise ? `Gündoğumuna ${dur(tomorrow.rise - now)}` : '';
 }
 
+function sunStrip(s, now) {
+  const today = sunTimes(new Date(now.getTime() + (s.lon / 15) * 36e5), s.lat, s.lon);
+  if (!today?.rise || !today?.set) return '';
+  const tr = s.id?.startsWith('LT');
+  const isDay = now >= today.rise && now <= today.set;
+  const pct = isDay ? Math.max(0, Math.min(100, ((now - today.rise) / (today.set - today.rise)) * 100)) : (now < today.rise ? 0 : 100);
+  const note = sunNote(s, now);
+  const riseMain = tr ? `${hhmmTR(today.rise)} TR` : hhmmZ(today.rise);
+  const setMain = tr ? `${hhmmTR(today.set)} TR` : hhmmZ(today.set);
+  return html`
+    <div class="sun-strip ${isDay ? 'day' : 'night'}">
+      <div class="sun-end">
+        <span class="sun-ic rise" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 3v4M5.6 10.6l2.1 2.1M18.4 10.6l-2.1 2.1M3 18h18M7 18a5 5 0 0 1 10 0"/></svg></span>
+        <div><small>${tt('Gündoğumu')}</small><b>${riseMain}</b>${tr ? html`<span class="sun-z">${hhmmZ(today.rise)}</span>` : ''}</div>
+      </div>
+      <div class="sun-mid">
+        <div class="sun-bar"><i style="width:${pct.toFixed(1)}%"></i>${isDay ? html`<b class="sun-dot" style="left:${pct.toFixed(1)}%"></b>` : ''}</div>
+        <span class="sun-note">${isDay ? tt('Gündüz') : tt('Gece')}${note ? ` · ${note}` : ''}</span>
+      </div>
+      <div class="sun-end right">
+        <div><small>${tt('Günbatımı')}</small><b>${setMain}</b>${tr ? html`<span class="sun-z">${hhmmZ(today.set)}</span>` : ''}</div>
+        <span class="sun-ic set" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 7V3M5.6 10.6l2.1 2.1M18.4 10.6l-2.1 2.1M3 18h18M7 18a5 5 0 0 1 10 0"/></svg></span>
+      </div>
+    </div>`;
+}
+
 const RWY_SURF = { H: 'Sert zemin', A: 'Asfalt', C: 'Beton', G: 'Çim', T: 'Çim', W: 'Su', D: 'Toprak' };
-const rwyDim = (x) => { const [l, w] = (x || '').split('x').map(Number); return l ? `${l.toLocaleString('tr-TR')} × ${w} ft (${Math.round(l * 0.3048).toLocaleString('tr-TR')} × ${Math.round(w * 0.3048)} m)` : ''; };
+const parseRwyDim = (x) => {
+  const [l, w] = (x || '').split('x').map(Number);
+  if (!l) return null;
+  return { lFt: l, wFt: w || 0, lM: Math.round(l * 0.3048), wM: w ? Math.round(w * 0.3048) : 0 };
+};
+const rwyDim = (x) => { const d = parseRwyDim(x); return d ? `${d.lM.toLocaleString('tr-TR')} × ${d.wM} m (${d.lFt.toLocaleString('tr-TR')} × ${d.wFt} ft)` : ''; };
+
+function rwyStrip(rwy, elev) {
+  const maxM = Math.max(3000, ...rwy.map((r) => parseRwyDim(r.dim)?.lM || 0));
+  return html`
+    <div class="rwy-wrap" aria-label="${tt('Pistler')}">
+      <div class="rwy-head">
+        <span>${tt('Pistler')} (${rwy.length})</span>
+        ${elev != null ? html`<span class="rwy-elev">ELEV <b>${elev.toLocaleString('tr-TR')} ft</b> · ${Math.round(elev * 0.3048).toLocaleString('tr-TR')} m MSL</span>` : ''}
+      </div>
+      <div class="rwy-grid">
+        ${rwy.map((r) => {
+          const [e1, e2] = (r.id || '').split('/');
+          const d = parseRwyDim(r.dim);
+          const surf = RWY_SURF[r.surf] || r.surf || '';
+          const hdg = r.alignment != null ? `${pad(Math.round(r.alignment), 3)}°` : '';
+          const pct = d ? Math.max(18, Math.min(100, (d.lM / maxM) * 100)) : 0;
+          return html`<div class="rwy-card">
+            <div class="rwy-card-top">
+              <div class="rwy-sign"><span>${e1 || r.id}</span><i></i><span>${e2 || ''}</span></div>
+              <div class="rwy-badges">${hdg ? html`<span class="rwy-pill mono">${hdg}</span>` : ''}${surf ? html`<span class="rwy-pill">${surf}</span>` : ''}</div>
+            </div>
+            ${d ? html`<div class="rwy-dims">
+              <b class="rwy-m">${d.lM.toLocaleString('tr-TR')}${d.wM ? ` × ${d.wM}` : ''} m</b>
+              <span class="rwy-ft">${d.lFt.toLocaleString('tr-TR')}${d.wFt ? ` × ${d.wFt}` : ''} ft</span>
+            </div>
+            <div class="rwy-bar"><i style="width:${pct.toFixed(1)}%"></i></div>` : ''}
+          </div>`;
+        })}
+      </div>
+    </div>`;
+}
+
+const toDms = (val, pos, neg) => {
+  const h = val >= 0 ? pos : neg;
+  const a = Math.abs(val);
+  const d = Math.floor(a);
+  const mFull = (a - d) * 60;
+  const m = Math.floor(mFull);
+  const s = Math.round((mFull - m) * 60);
+  const [dd, mm, ss] = s === 60 ? [d, m + 1, 0] : [d, m, s];
+  return `${pad(dd, pos === 'E' ? 3 : 2)}°${pad(mm, 2)}'${pad(ss, 2)}"${h}`;
+};
 
 function airportBlock(s, now) {
   // Use the station's local (solar) date, not the UTC date: after local midnight show the new day.
   const sun = s.lat != null ? sunTimes(new Date(now.getTime() + (s.lon / 15) * 36e5), s.lat, s.lon) : null;
   const tr = s.id.startsWith('LT');
+  const dayMin = sun?.rise && sun?.set ? Math.round((sun.set - sun.rise) / 60000) : null;
+  const elevM = s.elev != null ? Math.round(s.elev * 0.3048) : null;
+  const isa = s.elev != null ? (15 - 1.98 * (s.elev / 1000)).toFixed(1).replace('.', ',') : null;
+  const kind = s.closed ? 'Hizmet dışı' : s.mil ? 'Askerî meydan' : s.joint ? 'Ortak (Sivil + Askerî)' : s.intl ? 'Uluslararası sivil' : 'Sivil havalimanı';
+  const longest = (s.rwy || []).map((r) => ({ r, d: parseRwyDim(r.dim) })).filter((x) => x.d).sort((a, b) => b.d.lM - a.d.lM)[0];
   return html`
-    <section class="card" data-fold="closed">
-      <div class="card-head"><h2>Meydan bilgisi</h2></div>
-      <div class="kv">
-        ${s.lat != null ? html`<div><span>Koordinat</span><b class="mono">${s.lat.toFixed(3)}°, ${s.lon.toFixed(3)}°</b></div>` : ''}
-        ${s.elev != null ? html`<div><span>Rakım</span><b>${s.elev.toLocaleString('tr-TR')} ft · ${Math.round(s.elev * 0.3048).toLocaleString('tr-TR')} m</b></div>` : ''}
-        ${sun ? html`<div class="wide"><span>${ic.sun} Gündoğumu – günbatımı</span><b>${tr ? `${hhmmTR(sun.rise)} – ${hhmmTR(sun.set)} TR` : `${hhmmZ(sun.rise)} – ${hhmmZ(sun.set)}Z`}</b>${tr ? html`<small class="muted">${hhmmZ(sun.rise)} – ${hhmmZ(sun.set)}Z</small>` : ''}</div>` : ''}
+    <section class="card ap-card" data-fold="closed">
+      <div class="card-head">
+        <h2>${tt('Meydan bilgisi')}</h2>
+        <span class="tag mono">${s.id}${s.iata ? ` · ${s.iata}` : ''}</span>
       </div>
-      ${s.rwy?.length ? html`<div class="sub-head">Pistler</div><ul class="rows">${s.rwy.map((r) => html`
-        <li><span class="code">${r.id}</span><span>${rwyDim(r.dim)}</span><span class="right muted">${RWY_SURF[r.surf] || r.surf || ''}</span></li>`)}</ul>` : ''}
-      ${s.freqs ? html`<div class="sub-head">Frekanslar</div><div class="chips">${s.freqs.split(';').map((f) => { const [n, v] = f.split(','); return html`<span class="chip static"><b>${n}</b> ${v}</span>`; })}</div>` : ''}
-      <p class="muted small">Kaynak: aviationweather.gov. Uçuştan önce AIP/NOTAM ile doğrulayın.</p>
+      <div class="ap-grid">
+        <div class="ap-tile">
+          <span class="ap-k">${tt('Sınıf & Konum')}</span>
+          <b class="ap-v">${kind}</b>
+          <small class="ap-s">${s.site || s.name}</small>
+        </div>
+        ${s.elev != null ? html`<div class="ap-tile">
+          <span class="ap-k">${tt('Meydan Rakımı (ELEV)')}</span>
+          <b class="ap-v mono">${s.elev.toLocaleString('tr-TR')} ft <span class="muted">· ${elevM.toLocaleString('tr-TR')} m</span></b>
+          <small class="ap-s mono">MSL · ISA ${isa}°C</small>
+        </div>` : ''}
+        ${s.lat != null ? html`<div class="ap-tile">
+          <span class="ap-k">${tt('Koordinat (WGS-84)')}</span>
+          <b class="ap-v mono">${toDms(s.lat, 'N', 'S')} ${toDms(s.lon, 'E', 'W')}</b>
+          <small class="ap-s mono">${s.lat.toFixed(4)}°, ${s.lon.toFixed(4)}°</small>
+        </div>` : ''}
+        ${longest ? html`<div class="ap-tile">
+          <span class="ap-k">${tt('En Uzun Pist')} (${s.rwy.length} pist)</span>
+          <b class="ap-v mono">${longest.d.lM.toLocaleString('tr-TR')}${longest.d.wM ? ` × ${longest.d.wM}` : ''} m</b>
+          <small class="ap-s mono">${longest.r.id} · ${longest.d.lFt.toLocaleString('tr-TR')} ft${longest.r.surf ? ` · ${RWY_SURF[longest.r.surf] || longest.r.surf}` : ''}</small>
+        </div>` : ''}
+        ${sun ? html`<div class="ap-tile wide">
+          <span class="ap-k">${ic.sun} ${tt('Gündoğumu – Günbatımı')}</span>
+          <b class="ap-v mono">${tr ? `${hhmmTR(sun.rise)} – ${hhmmTR(sun.set)} TR` : `${hhmmZ(sun.rise)} – ${hhmmZ(sun.set)}`}</b>
+          <small class="ap-s mono">${tr ? `${hhmmZ(sun.rise)} – ${hhmmZ(sun.set)} · ` : ''}${dayMin ? `${tt('Gün süresi')}: ${Math.floor(dayMin / 60)} sa ${dayMin % 60} dk` : ''}</small>
+        </div>` : ''}
+      </div>
+      ${s.rwy?.length ? rwyStrip(s.rwy, null) : ''}
+      ${s.lat != null ? html`<div class="ap-links">
+        <a class="chip" target="_blank" rel="noopener" href="https://skyvector.com/airport/${s.id}">${ic.ext} SkyVector</a>
+        <a class="chip" target="_blank" rel="noopener" href="https://maps.google.com/?q=${s.lat},${s.lon}">${ic.ext} Google Haritalar</a>
+      </div>` : ''}
+      <p class="muted small" style="margin:12px 0 0">Frekanslar AIP değişiklikleri nedeniyle gösterilmez. Uçuştan önce resmî AIP/NOTAM ile doğrulayın.</p>
     </section>`;
 }
 
@@ -779,9 +956,9 @@ let paintList = null;
 async function renderList() {
   setTitle(tt('Meydanlar'));
   await catalogReady;
-  const list = Object.values(catalog);
+  const list = [...Object.values(catalog), ...WORLD];
   view.innerHTML = val(html`
-    <div class="section-head"><h2>Türkiye meydanları</h2><span class="count">${list.length}</span></div>
+    <div class="section-head"><h2>Meydanlar</h2><span class="count">${list.length}</span></div>
     <div class="filters">
       <input id="lf" type="search" placeholder="Filtrele…" aria-label="Meydan filtrele" autocomplete="off">
       <div class="seg" role="group" aria-label="Tür">${USES.map(([k, l], i) => html`<button data-action="seg" data-k="${k}" aria-pressed="${i === 0}">${l}</button>`)}</div>
@@ -790,8 +967,8 @@ async function renderList() {
   listKind = 'all';
   const paint = (paintList = () => {
     const q = norm($('#lf').value.trim());
-    const rows = list.filter((s) => (listKind === 'all' || useOf(s) === listKind) && (!q || norm(`${s.id} ${s.iata || ''} ${s.name} ${s.site}`).includes(q)));
-    $('#aplist').innerHTML = val(rows.map((s) => html`<li><a href="#/ap/${s.id}"><span class="icao">${s.id}</span><span class="ap-name">${s.name}<small>${s.site}</small></span>${milBadge(s)}${foreignBadge(s.id)}<span class="muted small">${s.elev?.toLocaleString('tr-TR')} ft</span></a>${favBtn(s.id)}</li>`));
+    const rows = list.filter((s) => (listKind === 'all' || useOf(s) === listKind) && (!q || norm(`${s.id} ${s.iata || ''} ${s.name} ${s.site || ''}`).includes(q)));
+    $('#aplist').innerHTML = val(rows.map((s) => html`<li><a href="#/ap/${s.id}"><span class="icao">${s.id}</span><span class="ap-name">${s.name}<small>${s.site || ''}</small></span>${milBadge(s)}${foreignBadge(s.id)}<span class="muted small">${s.elev != null ? `${s.elev.toLocaleString('tr-TR')} ft` : ''}</span></a>${favBtn(s.id)}</li>`));
   });
   $('#lf').addEventListener('input', paint);
   paint();
@@ -804,11 +981,11 @@ addEventListener('appinstalled', () => { installEv = null; toast('Uygulama yükl
 const standalone = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone;
 
 const NOTIF_TYPES = [
-  ['newObs', 'Her yeni METAR / SPECI', 'Favori meydanlarında yeni rapor yayınlanınca'],
-  ['cat', 'Uçuş kategorisi kötüleşirse', 'IFR veya LIFR’a düşünce'],
-  ['ts', 'Oraj / CB', 'Rapor oraj ya da kümülonimbus içerince'],
-  ['gust', 'Kuvvetli rüzgâr', 'Hamle veya rüzgâr 30 kt ve üstüne çıkınca'],
-  ['th', 'Kendi eşiklerim', 'Aşağıda belirlediğin eşikler aşılınca'],
+  ['newObs', 'Yeni METAR / SPECI'],
+  ['cat', 'IFR / LIFR’a düşüş'],
+  ['ts', 'Oraj / CB'],
+  ['gust', 'Kuvvetli rüzgâr (≥ 30 kt)'],
+  ['th', 'Kendi eşiklerim'],
 ];
 // iOS-style rows: label on the left, control on the right.
 const row = (label, ctl, sub) => html`<div class="ios-r"><span class="lbl">${label}${sub ? html`<small>${sub}</small>` : ''}</span>${ctl}</div>`;
@@ -824,13 +1001,13 @@ function renderInfo() {
     <div class="ios">
       ${group('', row(tt('Dil'), seg('lang', getLang() || 'tr', [['tr', 'Türkçe'], ['en', 'English']], 'data-lang="1"')))}
       ${group(tt('Bildirimler'),
-        row(tt('Favori meydanlar için bildirim'), tgl('alerts', settings.alerts), settings.alerts ? (settings.push ? tt('Uygulama kapalıyken de gelir.') : tt('Bu cihazda yalnızca uygulama açıkken uyarı gelir.')) : tt('Açınca bildirim izni istenir.')))}
+        row(tt('Favori bildirimleri'), tgl('alerts', settings.alerts)))}
       ${settings.alerts && settings.push ? group('', html`<button class="ios-r link" data-action="push-test">${tt('Test bildirimi gönder')}</button>`) : ''}
-      ${settings.alerts ? group(tt('Rahatsız etmeyin'), [
-        row(tt('Sessiz saatler'), tgl('quiet', settings.quiet?.on)),
+      ${settings.alerts ? group(tt('Sessiz saatler'), [
+        row(tt('Rahatsız etmeyin'), tgl('quiet', settings.quiet?.on)),
         ...(settings.quiet?.on ? [['from', 'Başlangıç'], ['to', 'Bitiş']].map(([k, l]) => row(tt(l), html`<input type="time" data-q="${k}" value="${settings.quiet[k]}" aria-label="${tt(l)}">`)) : []),
-      ], tt('Bu saatler arasında bildirim gönderilmez.')) : ''}
-      ${settings.alerts ? group(tt('Bildirim türleri'), NOTIF_TYPES.map(([k, l, d]) => row(tt(l), tgl('ntype', types[k], `data-k="${k}"`), tt(d)))) : ''}
+      ]) : ''}
+      ${settings.alerts ? group(tt('Bildirim türleri'), NOTIF_TYPES.map(([k, l]) => row(tt(l), tgl('ntype', types[k], `data-k="${k}"`)))) : ''}
       ${group(tt('Görünüm'), row(tt('Tema'), seg('theme', settings.theme, [['auto', tt('Sistem')], ['dark', tt('Koyu')], ['light', tt('Açık')]], 'data-pref="theme"')))}
       ${group(tt('Birimler'), [
         row(tt('Rüzgâr hızı'), seg('speed', settings.speed, [['kt', tt('knot')], ['kmh', tt('km/sa')], ['ms', 'm/s']], 'data-pref="speed"')),
@@ -840,18 +1017,16 @@ function renderInfo() {
       ${group(tt('Eşiklerim'), [
         ...[['wind', 'Rüzgâr/hamle (kt)', 1], ['vis', 'Görüş (m)', 100], ['ceil', 'Tavan (ft)', 100]].map(([k, l, step]) => row(tt(l), html`<input type="number" min="0" step="${step}" inputmode="numeric" data-th="${k}" placeholder="${tt('kapalı')}" value="${settings.th?.[k] || ''}" aria-label="${tt(l)}">`)),
         row(tt('Yan rüzgâr limiti (kt)'), html`<input type="number" min="1" max="60" inputmode="numeric" data-pref="xw" value="${settings.xw}" aria-label="${tt('Yan rüzgâr limiti (kt)')}">`),
-      ], tt('Boş bırakılan eşik kapalıdır. Eşik aşılınca kartta işaret çıkar; bildirim açıksa haber verilir.'))}
+      ])}
       ${group(tt('Veri'), [
-        row(tt('Otomatik yenile (rapor saatlerinde dakikada bir)'), tgl('auto', settings.autoRefresh)),
+        row(tt('Otomatik yenile'), tgl('auto', settings.autoRefresh)),
         html`<button class="ios-r danger" data-action="clear-favs">${tt('Favorileri temizle')}</button>`,
       ])}
       ${group(tt('Hakkında'), [
-        ['LT**', 'MGM Hezarfen RASAT — METAR, SPECI, TAF (askeri meydanlar dahil)'],
-        [tt('Diğer'), 'NOAA aviationweather.gov — METAR, TAF, meydan/pist bilgisi'],
-        ['SIGMET', 'NOAA AWC uluslararası SIGMET (LTAA / LTBB FIR)'],
-        [tt('Güneş'), 'Cihazda hesaplanır (NOAA güneş denklemi)'],
+        ['LT**', 'MGM RASAT · NOAA AWC · TGFTP'],
+        ['SIGMET', 'NOAA AWC (LTAA / LTBB FIR)'],
       ].map(([k, v]) => row(html`<b class="mono">${k}</b>`, '', tt(v))),
-        `${tt('Veriler 5 dakika (rapor saatlerinde 1 dakika) önbellekte tutulur. Çevrimdışıyken son alınan veri gösterilir ve bu açıkça belirtilir.')} ${tt("Bilgilendirme amaçlıdır; operasyonel kullanım için değildir. Resmi meteoroloji brifingi, AIP veya NOTAM'ın yerini tutmaz.")}`)}
+        tt("Bilgilendirme amaçlıdır; resmî brifing, AIP veya NOTAM'ın yerini tutmaz."))}
     </div>`);
   setStatus('');
 }
@@ -864,7 +1039,9 @@ const flText = (ft) => (ft == null ? '' : ft >= 18000 ? `FL${String(Math.round(f
 
 let sigmetMemo = null;
 function loadSigmets() {
-  if (!sigmetMemo || Date.now() - sigmetMemo.t > 5 * 60 * 1000) sigmetMemo = { t: Date.now(), p: api('/api/sigmet').then((r) => r.data.sigmets).catch(() => []) };
+  if (Date.now() < freshUntil || !sigmetMemo || Date.now() - sigmetMemo.t > 5 * 60 * 1000) {
+    sigmetMemo = { t: Date.now(), p: api('/api/sigmet').then((r) => r.data.sigmets).catch(() => []) };
+  }
   return sigmetMemo.p;
 }
 
@@ -879,6 +1056,27 @@ const sigmetItem = (g, no) => html`<li class="sig" id="sig-${g.id}">
 function sigmetCard(list, title, numbered) {
   return html`<section class="card warn-card"><div class="card-head"><h2>${ic.warn} ${title}</h2><span class="count">${list.length}</span></div>
     <ul class="sigs">${list.map((g, i) => sigmetItem(g, numbered ? i + 1 : 0))}</ul><p class="muted small">Kaynak: NOAA AWC uluslararası SIGMET. Resmi brifing yerine geçmez.</p></section>`;
+}
+
+async function renderSigmet() {
+  setTitle('SIGMET');
+  view.innerHTML = val(html`<div class="section-head"><h2>SIGMET</h2><button class="btn ghost sm" data-action="refresh">${ic.refresh}${tt('Yenile')}</button></div>
+    <div id="sigmets" style="display:flex;flex-direction:column;gap:14px">${skGamet()}</div>`);
+  try {
+    const { data, offline } = await api('/api/sigmet');
+    if (!$('#sigmets')) return;
+    const all = data.sigmets || [];
+    const tr = all.filter((s) => s.fir === 'LTAA' || s.fir === 'LTBB');
+    const near = all.filter((s) => s.fir !== 'LTAA' && s.fir !== 'LTBB');
+    $('#sigmets').innerHTML = val(all.length
+      ? html`${tr.length ? sigmetCard(tr, 'Türkiye FIR (LTAA / LTBB)') : ''}${near.length ? sigmetCard(near, 'Çevre FIR’lar') : ''}`
+      : html`<div class="empty">${ic.info}<p>${tt('Şu an aktif SIGMET yok.')}</p></div>`);
+    if (data.stale) setStatus(`${tt('Önbellek — son veri')} ${hhmmZ(new Date(data.staleAt))}`, 'warn');
+    else setStatus(offline ? `${tt('Çevrimdışı — son veri')} ${hhmmZ(new Date(data.fetchedAt))}` : '', offline ? 'warn' : '');
+  } catch {
+    if ($('#sigmets')) $('#sigmets').innerHTML = val(html`<div class="empty err">${ic.warn}<p>${tt('Veri alınamadı. Bağlantınızı kontrol edin.')}</p></div>`);
+    setStatus(tt('Bağlantı hatası'), 'err');
+  }
 }
 
 // ---------- NOTAM ----------
@@ -1372,29 +1570,48 @@ async function alertTick() {
   const now = new Date();
   const prev = store.get(ALERT, null);
   const next = {};
-  const msgs = [];
+  const alerts = [];
+  const types = { ...NOTIF_DEFAULT, ...settings.notif };
   for (const id of ids) {
     const m = data.stations[id] && latest(data.stations[id].metar, now);
     if (!m) { if (prev?.[id]) next[id] = prev[id]; continue; }
-    const d = decodeMetar(m);
-    next[id] = alertState(d, settings.th);
+    const tNew = obsDate(m, now)?.getTime() || 0;
     const o = prev?.[id];
-    if (o) msgs.push(...alertMsgs(o, d, settings.th, { ...NOTIF_DEFAULT, ...settings.notif }).map((x) => `${id}: ${x}`)); // first sighting only sets the baseline
+    const isCor = o?.raw && /\bCOR\b/.test(m) && !/\bCOR\b/.test(o.raw);
+    if (o && tNew && o.t && (tNew < o.t || (tNew === o.t && !isCor))) { next[id] = o; continue; }
+    const d = decodeMetar(m);
+    const stNow = { ...alertState(d, settings.th), t: tNew, raw: m };
+    next[id] = stNow;
+    if (!o) continue;
+    const msgs = alertMsgs(o, d, settings.th, types);
+    if (!msgs.length && !(types.newObs && o.raw && o.raw !== m)) continue;
+    const cat = categoryOf(d);
+    const kind = catToastKind(cat);
+    const ceil = ceiling(d);
+    const summary = [windText(d.wind), visText(d.vis), ceil != null ? altText(ceil) : d.cavok ? 'CAVOK' : ''].filter(Boolean).join(' · ');
+    const title = `${id}${cat ? ` · ${cat}` : ''}`;
+    const body = msgs.length ? `${msgs.join(' · ')}${summary ? ` · ${summary}` : ''}` : summary;
+    alerts.push({ id, cat, kind, title, body });
   }
   store.set(ALERT, next);
-  if (!msgs.length || (settings.quiet?.on && inQuiet(settings.quiet))) return;
-  toast(msgs.join(' · '), null, 'warn');
+  if (!alerts.length || (settings.quiet?.on && inQuiet(settings.quiet))) return;
+  for (const a of alerts) {
+    toast({ title: a.title, body: a.body }, null, a.kind, `#/ap/${a.id}`);
+  }
   if (!settings.push && 'Notification' in window && Notification.permission === 'granted') { // with server push on, the system notification comes from there
     const reg = await navigator.serviceWorker?.getRegistration();
-    const opts = { body: msgs.join('\n'), icon: '/icon.svg', tag: 'metnot-alert' };
-    if (reg) reg.showNotification('metnot uyarısı', opts); else new Notification('metnot uyarısı', opts);
+    for (const a of alerts) {
+      const dot = a.kind === 'ifr' ? '🔴 ' : a.kind === 'vfr' ? '🟢 ' : '';
+      const opts = { body: a.body, icon: baseUrl('icon.svg'), tag: `metnot-${a.id}` };
+      if (reg) reg.showNotification(`${dot}${a.title}`, opts); else new Notification(`${dot}${a.title}`, opts);
+    }
   }
 }
 setInterval(alertTick, 5 * 60 * 1000);
 
 // ---------- Sunucu bildirimi (uygulama kapalıyken de) ----------
 const syncPush = () => { if (settings.push) pushSync(true).catch(() => {}); }; // favourites, types or thresholds changed
-const postJson = (url, body) => fetch(url, { method: 'POST', body: JSON.stringify(body) }).then((r) => { if (!r.ok) throw new Error(r.status); return r.json(); });
+const postJson = (url, body) => fetch(baseUrl(url), { method: 'POST', body: JSON.stringify(body) }).then((r) => { if (!r.ok) throw new Error(r.status); return r.json(); });
 async function pushSync(enable) {
   const reg = await navigator.serviceWorker?.ready;
   if (!reg || !('PushManager' in window)) throw new Error('unsupported');
@@ -1404,7 +1621,7 @@ async function pushSync(enable) {
     return;
   }
   if (!sub) {
-    const { key } = await (await fetch('/api/push/key')).json();
+    const { key } = await (await fetch(baseUrl('api/push/key'))).json();
     const raw = atob(key.replace(/-/g, '+').replace(/_/g, '/'));
     sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: Uint8Array.from(raw, (c) => c.charCodeAt(0)) });
   }
@@ -1452,7 +1669,7 @@ function route() {
   if (r === 'gamet') return renderGamet();
   if (r === 'fav') return renderFavs();
   if (r === 'map') return renderMap();
-  if (r === 'route') return renderRoute(arg);
+  if (r === 'sigmet') return renderSigmet();
   if (r === 'info' || r === 'ayarlar') return renderInfo();
   return renderPano();
 }
@@ -1557,7 +1774,7 @@ document.addEventListener('click', async (e) => {
       if (err?.name === 'AbortError') return;
       try { await navigator.clipboard.writeText(brief); toast('Brifing panoya kopyalandı'); } catch { toast('Paylaşılamadı', null, 'warn'); }
     }
-  } else if (action === 'refresh') route();
+  } else if (action === 'refresh') { freshUntil = Date.now() + 2000; route(); }
   else if (action === 'catwhy') { e.preventDefault(); showWhy(id, el.dataset.m); }
   else if (action === 'why-x') closeWhy();
   else if (action === 'route-del') {
@@ -1678,9 +1895,9 @@ navigator.serviceWorker?.addEventListener('message', (e) => {
 async function takeNav() {
   try {
     const c = await caches.open('metnot-nav');
-    const r = await c.match('/__nav');
+    const r = await c.match(baseUrl('__nav'));
     if (!r) return;
-    await c.delete('/__nav');
+    await c.delete(baseUrl('__nav'));
     const { url, t } = await r.json();
     if (Date.now() - t < 120000) location.hash = new URL(url, location.origin).hash || '#/';
   } catch { /* no Cache API: the message path still works */ }
@@ -1765,4 +1982,4 @@ document.addEventListener('keydown', (e) => {
 });
 
 if (getLang()) route(); else langGate();
-if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
+if ('serviceWorker' in navigator) navigator.serviceWorker.register(baseUrl('sw.js')).catch(() => {});
