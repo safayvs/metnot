@@ -2,8 +2,8 @@ name: Sync MGM RASAT
 
 on:
   schedule:
-    # METARs publish around :20 and :50 UTC; run right after + periodic fallback
-    - cron: '4,24,34,54 * * * *'
+    # Run every 5 minutes so late METARs and unexpected SPECIs are picked up quickly
+    - cron: '*/5 * * * *'
   workflow_dispatch:
 
 concurrency:
