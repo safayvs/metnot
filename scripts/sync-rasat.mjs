@@ -43,7 +43,7 @@ async function main() {
         if (s.metar.length || s.taf.length) stations[id] = s;
       }
     } catch (e) {
-      console.warn(`Parca hatasi (${part.join(',')}):`, e.message);
+      console.warn(`Parca hatasi (${part.join(',')}):`, e.message, e.cause?.code || e.cause?.message || '');
     }
   }
 
@@ -53,7 +53,7 @@ async function main() {
     const r = await fetch(`${RASAT}?${q}&obsType=3&hours=0`, { headers: UA, signal: AbortSignal.timeout(15000) });
     if (r.ok) gamet = parseGamet(await r.text(), GAMET_ISSUERS);
   } catch (e) {
-    console.warn('GAMET hatasi:', e.message);
+    console.warn('GAMET hatasi:', e.message, e.cause?.code || e.cause?.message || '');
   }
 
   const count = Object.keys(stations).length;

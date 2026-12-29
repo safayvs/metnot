@@ -19,6 +19,9 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
+      - name: Check RASAT connectivity
+        continue-on-error: true
+        run: curl -4 -sS -I --max-time 10 -A "Mozilla/5.0" "https://rasat.mgm.gov.tr/result?stations=LTAD&obsType=1&hours=0" || true
       - name: Fetch MGM RASAT and push to metnot
         env:
           INGEST_TOKEN: ${{ secrets.INGEST_TOKEN }}
